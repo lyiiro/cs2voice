@@ -1,381 +1,659 @@
-// Interactive sample preview shown beside the drop zone on the landing screen.
+// Interactive sample on the start screen: the real list rows and player
+// (makePlayer) on a made-up match, plus a short walkthrough that plays by itself
+// until the visitor touches it and then hands over control.
 import { t } from './i18n.js';
 import { PALETTE } from './state.js';
-import { $, el, clock, cssVar } from './ui.js';
-import { drawLanes } from './player.js';
+import { $, el, clock, periodRow, teamHead, setOn } from './ui.js';
+import { makePlayer, renderRangeList } from './player.js';
 
-const SAMPLE_PLAYERS = [
-  { id: 'p1', name: 'Player 1', color: PALETTE[0], talk: 18 },
-  { id: 'p2', name: 'Player 2', color: PALETTE[1], talk: 11 },
-  { id: 'p3', name: 'Player 3', color: PALETTE[3], talk: 22 },
+const BINS = 20;          // waveform peak bins per second of sample audio
+const TICK_RATE = 64;
+const TEAM = 'Team A';
+const START_DELAY_MS = 3000; // let the visitor look at the page before it moves
+
+const PLAYERS = ['Player 1', 'Player 2', 'Player 3', 'Player 4', 'Player 5']
+  .map((name, i) => ({ id: `s${i + 1}`, name, color: PALETTE[i] }));
+const ALL_IDS = PLAYERS.map(p => p.id);
+
+// Periods in demo time, shaped like the match model the real lists render.
+const PERIODS = [
+  { id: 0, kind: 'warmup', label: 'Warmup', start: 12, length: 30, allTalk: false },
+  { id: 1, kind: 'round', number: 6, start: 1702, length: 34, scoreCT: 4, scoreT: 2, winner: 'CT', reason: 'Ts eliminated' },
+  { id: 2, kind: 'round', number: 7, start: 1880, length: 38, scoreCT: 4, scoreT: 3, winner: 'T', reason: 'bomb exploded' },
+  { id: 3, kind: 'break', number: 12, label: 'Halftime', start: 2950, length: 20, allTalk: true },
+  { id: 4, kind: 'round', number: 13, start: 3010, length: 30, scoreCT: 7, scoreT: 6, winner: 'CT', reason: 'bomb defused' },
 ];
+const periodById = Object.fromEntries(PERIODS.map(p => [p.id, p]));
 
-const SAMPLE_ROUNDS = [
-  { id: 'r7', kind: 'round', number: 7, score: '5-2', talk: 38, allTalk: false, dur: 44, demoStart: 480 },
-  { id: 'ht', kind: 'halftime', label: 'Halftime', score: '6-6', talk: 19, allTalk: true, dur: 30, demoStart: 920 },
-  { id: 'kn', kind: 'knife', label: 'Knife', score: 'CT', talk: 14, allTalk: false, dur: 24, demoStart: 15 },
-];
-
-// Deterministic voice blocks per round (including overlapping speech) so the
-// preview renders the same DAW-style per-player lanes as player.js.
-const WAVE_BLOCKS = {
-  r7: [
-    { p: 0, s: 0.03, e: 0.18, amp: 0.56 },
-    { p: 1, s: 0.14, e: 0.30, amp: 0.44 },
-    { p: 2, s: 0.28, e: 0.62, amp: 0.90 },
-    { p: 0, s: 0.46, e: 0.58, amp: 0.48 },
-    { p: 0, s: 0.65, e: 0.79, amp: 0.62 },
-    { p: 1, s: 0.74, e: 0.87, amp: 0.52 },
-    { p: 2, s: 0.80, e: 0.96, amp: 0.84 },
-  ],
-  ht: [
-    { p: 1, s: 0.04, e: 0.25, amp: 0.58 },
-    { p: 2, s: 0.20, e: 0.55, amp: 0.88 },
-    { p: 0, s: 0.44, e: 0.74, amp: 0.54 },
-    { p: 1, s: 0.68, e: 0.84, amp: 0.46 },
-    { p: 2, s: 0.76, e: 0.95, amp: 0.80 },
-  ],
-  kn: [
-    { p: 0, s: 0.06, e: 0.34, amp: 0.62 },
-    { p: 1, s: 0.28, e: 0.60, amp: 0.50 },
-    { p: 2, s: 0.54, e: 0.89, amp: 0.78 },
-  ],
+// Who talks when, per period: [player index, start s, end s, loudness 0..1].
+// Player 3 is the loud one the walkthrough reports.
+const VOICE = {
+  0: [[0, 2, 6, 0.5], [1, 5, 9, 0.4], [3, 14, 19, 0.6], [4, 22, 27, 0.45]],
+  1: [[1, 3, 7, 0.5], [2, 8, 14, 0.85], [0, 16, 19, 0.5], [4, 24, 30, 0.55]],
+  2: [[0, 2, 6, 0.55], [1, 5, 9, 0.45], [2, 11, 16, 0.9], [2, 17, 25, 0.95], [3, 20, 23, 0.4], [0, 27, 30, 0.6], [4, 31, 36, 0.5]],
+  3: [[2, 1, 7, 0.9], [0, 6, 10, 0.5], [1, 12, 17, 0.45]],
+  4: [[3, 2, 6, 0.5], [2, 7, 13, 0.85], [4, 15, 20, 0.5], [1, 22, 27, 0.45]],
 };
 
-const P = {
-  tab: 'report', // 'report' | 'cut'
-  roundId: 'r7',
-  reportedId: 'p3',
-  inAudio: new Set(['p1', 'p2', 'p3']),
-  mark: { s: 0.31, e: 0.62 },
-  cuts: [
-    { s: 0.14, e: 0.41 },
-    { s: 0.55, e: 0.77 },
-  ],
+const lookup = {
+  color: id => (PLAYERS.find(p => p.id === id) || {}).color,
+  name: id => (PLAYERS.find(p => p.id === id) || {}).name || id,
+  period: id => periodById[id],
 };
 
-let canvasEl = null;
-
-function activeRound() {
-  return SAMPLE_ROUNDS.find(r => r.id === P.roundId) || SAMPLE_ROUNDS[0];
-}
-
-function roundTitle(r) {
-  if (r.kind === 'round') return t('period.round', { n: r.number });
-  return t(`period.${r.label}`);
-}
-
-function roundCode(r) {
-  if (r.kind === 'round') return `R${String(r.number).padStart(2, '0')}`;
-  return t(`period.${r.label}`);
-}
-
-function roundEnglish(r) {
-  if (r.kind === 'round') return `Round ${r.number}`;
-  return r.label;
-}
-
-function drawPreviewWave() {
-  if (!canvasEl) return;
-  const ctx = canvasEl.getContext('2d');
-  const dpr = Math.max(1, window.devicePixelRatio || 1);
-  const rect = canvasEl.getBoundingClientRect();
-  const width = Math.max(240, Math.round(rect.width || 440));
-  const height = Math.max(64, Math.round(rect.height || 84));
-  const targetW = Math.round(width * dpr);
-  const targetH = Math.round(height * dpr);
-  if (canvasEl.width !== targetW || canvasEl.height !== targetH) {
-    canvasEl.width = targetW;
-    canvasEl.height = targetH;
-  }
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, width, height);
-
-  ctx.fillStyle = cssVar('--sunk');
-  ctx.fillRect(0, 0, width, height);
-
-  // Highlight selected mark or cut range with the same band + 2px top bar as player.js.
-  const ranges = P.tab === 'report' ? [P.mark] : P.cuts;
-  const tint = P.tab === 'report' ? cssVar('--mark') : cssVar('--cut');
-  for (const rg of ranges) {
-    const x1 = rg.s * width;
-    const x2 = rg.e * width;
-    const spanW = Math.max(1, x2 - x1);
-    ctx.globalAlpha = 0.13;
-    ctx.fillStyle = tint;
-    ctx.fillRect(x1, 0, spanW, height);
-    ctx.globalAlpha = 1;
-    ctx.fillRect(x1, 0, spanW, 2);
-  }
-
-  // DAW-style multi-lane symmetric bars shared with player.js.
-  const blocks = WAVE_BLOCKS[P.roundId] || WAVE_BLOCKS.r7;
-  const lanes = SAMPLE_PLAYERS
-    .map((pl, idx) => ({ pl, idx }))
-    .filter(({ pl }) => P.inAudio.has(pl.id))
-    .map(({ pl, idx }) => {
-      const pBlocks = blocks.filter(b => b.p === idx);
-      return {
-        color: pl.color,
-        label: pl.name,
-        level(col, step, w) {
-          const frac = (col * step + step * 0.5) / w;
-          let val = 0;
-          for (const blk of pBlocks) {
-            if (frac < blk.s || frac > blk.e) continue;
-            const rel = (frac - blk.s) / Math.max(0.01, blk.e - blk.s);
-            const edge = Math.pow(Math.sin(rel * Math.PI), 0.55);
-            const jitter = 0.65 + 0.35 * Math.abs(Math.sin(col * 1.8 + idx * 2.9));
-            const sample = Math.min(1, blk.amp * edge * jitter);
-            if (sample > val) val = sample;
-          }
-          return val > 0.03 ? val : 0;
-        },
-      };
-    });
-
-  drawLanes(ctx, width, height, lanes);
-
-  // Playhead indicator.
-  ctx.globalAlpha = 1;
-  const playX = Math.round((P.tab === 'report' ? P.mark.s : P.cuts[0].s) * width);
-  ctx.fillStyle = cssVar('--text');
-  ctx.fillRect(playX, 0, 1.5, height);
-}
-
-function makeRangePill(lane, range, index, pillCls, onChange) {
-  const pill = el('div', pillCls);
-  const place = () => {
-    pill.style.left = `${(range.s * 100).toFixed(2)}%`;
-    pill.style.width = `${Math.max(5, (range.e - range.s) * 100).toFixed(2)}%`;
+const S = freshState();
+function freshState() {
+  return {
+    tab: 'report',
+    periods: new Set([2]), // Round 7 ready to play the moment the page shows
+    audio: new Set(ALL_IDS),
+    reported: new Set(),
+    marks: [],
+    cuts: [],
   };
-  place();
+}
+function resetState() { Object.assign(S, freshState()); }
 
-  const rd = activeRound();
-  const labelText = () => `#${index + 1} ${clock(range.s * rd.dur)}–${clock(range.e * rd.dur)}`;
-  const lbl = el('span', 'mlbl', labelText());
-  const leftH = el('span', 'h l');
-  const rightH = el('span', 'h r');
-  pill.append(leftH, lbl, rightH);
+let reportPlayer = null;
+let cutPlayer = null;
+let built = false;
+let silentClip = ''; // blob URL of silent audio, long enough for every selection
 
-  const startDrag = (mode, startEvent) => {
-    startEvent.preventDefault();
-    startEvent.stopPropagation();
-    const rect = lane.getBoundingClientRect();
-    const origS = range.s;
-    const origE = range.e;
-    const minSpan = 0.08;
+// ---------- sample data ----------
 
-    const onMove = ev => {
-      const dx = (ev.clientX - startEvent.clientX) / Math.max(1, rect.width);
-      if (mode === 'move') {
-        const span = origE - origS;
-        const nextS = Math.min(Math.max(0, origS + dx), 1 - span);
-        range.s = nextS;
-        range.e = nextS + span;
-      } else if (mode === 'left') {
-        range.s = Math.min(Math.max(0, origS + dx), origE - minSpan);
-      } else {
-        range.e = Math.max(Math.min(1, origE + dx), origS + minSpan);
-      }
-      place();
-      lbl.textContent = labelText();
-      onChange();
-    };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-  };
+const pidx = id => PLAYERS.findIndex(p => p.id === id);
 
-  pill.addEventListener('pointerdown', ev => {
-    if (ev.target === leftH) return startDrag('left', ev);
-    if (ev.target === rightH) return startDrag('right', ev);
-    startDrag('move', ev);
+function talkIn(periodId, ids) {
+  const want = new Set(ids.map(pidx));
+  return (VOICE[periodId] || []).filter(v => want.has(v[0])).reduce((sum, v) => sum + v[2] - v[1], 0);
+}
+
+function peaksFor(periodId, idx) {
+  const p = periodById[periodId];
+  const out = new Uint8Array(Math.round(p.length * BINS));
+  for (const [who, s, e, amp] of VOICE[periodId] || []) {
+    if (who !== idx) continue;
+    for (let b = Math.floor(s * BINS); b < Math.min(out.length, Math.ceil(e * BINS)); b++) {
+      const rel = (b / BINS - s) / (e - s);
+      const env = Math.pow(Math.max(0, Math.sin(rel * Math.PI)), 0.5);
+      const jitter = 0.55 + 0.45 * Math.abs(Math.sin(b * 1.7 + idx * 2.3) * Math.sin(b * 0.31 + idx));
+      out[b] = Math.max(out[b], Math.round(13 + amp * env * jitter * 242));
+    }
+  }
+  return out;
+}
+
+// One silent 8 kHz WAV as long as all sample periods together, so ▶ and the
+// playhead behave like the real player until a recorded sample replaces it.
+// The player stops at the preview's own duration, so shorter selections share it.
+function silentUrl() {
+  if (silentClip) return silentClip;
+  const rate = 8000;
+  const n = Math.ceil(PERIODS.reduce((sum, p) => sum + p.length, 0)) * rate;
+  const buf = new ArrayBuffer(44 + n);
+  const v = new DataView(buf);
+  const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE');
+  str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+  str(36, 'data'); v.setUint32(40, n, true);
+  new Uint8Array(buf, 44).fill(128);
+  silentClip = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  return silentClip;
+}
+
+function selectedPeriods() {
+  return PERIODS.filter(p => S.periods.has(p.id));
+}
+
+/** A preview shaped like the worker's Preview result (full-round timing). */
+function buildPreview() {
+  const periods = selectedPeriods();
+  const players = PLAYERS.filter(p => S.audio.has(p.id)).map(p => p.id);
+  if (!periods.length || !players.length) return null;
+  const segments = [];
+  let out = 0;
+  for (const p of periods) {
+    segments.push({ period: p.id, out, len: p.length, demo: p.start });
+    out += p.length;
+  }
+  const peakBytes = players.map(id => {
+    const parts = periods.map(p => peaksFor(p.id, pidx(id)));
+    const all = new Uint8Array(parts.reduce((n, a) => n + a.length, 0));
+    let o = 0;
+    for (const a of parts) { all.set(a, o); o += a.length; }
+    return all;
   });
-  return pill;
+  return { duration: out, segments, wavePlayers: players, peakBytes, url: silentUrl() };
 }
 
-function buildReportText() {
-  const rd = activeRound();
-  const rep = SAMPLE_PLAYERS.find(p => p.id === P.reportedId) || SAMPLE_PLAYERS[2];
-  const fileStart = P.mark.s * rd.dur;
-  const fileEnd = P.mark.e * rd.dur;
-  const demoS = rd.demoStart + fileStart;
-  const demoE = rd.demoStart + fileEnd;
-  const tick = Math.round(demoS * 64);
-  const clipFile = rd.allTalk
-    ? `alltalk_${rd.label}.mp3`
-    : `team_${rd.kind === 'round' ? 'R' + String(rd.number).padStart(2, '0') : rd.label}.mp3`;
-  const blocks = WAVE_BLOCKS[rd.id] || WAVE_BLOCKS.r7;
-  const speakers = [...new Set(
-    blocks
-      .filter(b => b.s < P.mark.e && b.e > P.mark.s && P.inAudio.has(SAMPLE_PLAYERS[b.p].id))
-      .map(b => SAMPLE_PLAYERS[b.p].name),
-  )].sort();
-  const speaking = speakers.length ? ` - speaking: ${speakers.join(', ')}` : '';
-  return [
-    `Reported player(s): ${rep.name} | Reason: Toxic voice communication`,
-    `#1 ${clipFile} at ${clock(fileStart)}-${clock(fileEnd)}`,
-    `   ${roundEnglish(rd)} (demo ${clock(demoS)}-${clock(demoE)}, tick ${tick})${speaking}`,
-  ].join('\n');
+// ---------- English report in the same layout as internal/report ----------
+
+function fileLabel(p) {
+  if (p.kind === 'round') return `R${String(p.number).padStart(2, '0')}`;
+  return p.kind === 'break' ? 'halftime' : 'warmup';
 }
 
-/** Render the interactive sample preview card on the landing screen. */
-export function renderLanding() {
-  const host = $('#landing-preview');
-  if (!host) return;
-  host.innerHTML = '';
+function periodLong(p) {
+  if (p.kind === 'round') return `Round ${p.number} (Team A ${p.scoreCT} - ${p.scoreT} Team B after the round)`;
+  return p.allTalk ? `${p.label} (all-talk)` : p.label;
+}
 
-  const head = el('div', 'preview-head');
-  const titleWrap = el('div', 'preview-titlewrap');
-  titleWrap.append(
-    el('span', 'preview-badge', t('landing.badge')),
-    el('span', 'preview-meta', t('landing.matchMeta')),
-  );
-  const seg = el('div', 'seg');
-  const repBtn = el('button', P.tab === 'report' ? 'on' : '', t('tab.report'));
-  repBtn.type = 'button';
-  repBtn.onclick = () => { P.tab = 'report'; renderLanding(); };
-  const cutBtn = el('button', P.tab === 'cut' ? 'on' : '', t('tab.cut'));
-  cutBtn.type = 'button';
-  cutBtn.onclick = () => { P.tab = 'cut'; renderLanding(); };
-  seg.append(repBtn, cutBtn);
-  head.append(titleWrap, seg);
-  host.append(head);
+const periodShort = p => (p.kind === 'round' ? `Round ${p.number}` : p.label);
 
-  const cols = el('div', 'preview-cols');
-
-  const rdCol = el('div', 'col');
-  rdCol.append(el('div', 'col-head', t('common.rounds')));
-  const rdList = el('div', 'preview-list');
-  for (const rd of SAMPLE_ROUNDS) {
-    const row = el('div', 'row' + (rd.id === P.roundId ? ' on' : ''));
-    row.append(
-      el('span', 'lbl', roundCode(rd)),
-      el('span', 'score', rd.score),
-    );
-    if (rd.allTalk) row.append(el('span', 'badge alltalk', t('period.allTalk')));
-    row.append(el('span', 'talk has', clock(rd.talk)));
-    row.onclick = () => { P.roundId = rd.id; renderLanding(); };
-    rdList.append(row);
+function mergeSpans(spans) {
+  const out = [];
+  for (const sp of spans.slice().sort((a, b) => a[0] - b[0])) {
+    const last = out[out.length - 1];
+    if (last && sp[0] - last[1] <= 2) last[1] = Math.max(last[1], sp[1]);
+    else out.push([...sp]);
   }
-  rdCol.append(rdList);
+  return out;
+}
 
-  const plCol = el('div', 'col');
-  plCol.append(el('div', 'col-head', t('common.players')));
-  const plList = el('div', 'preview-list');
-  for (const pl of SAMPLE_PLAYERS) {
-    const isAud = P.inAudio.has(pl.id);
-    const isRep = pl.id === P.reportedId;
-    const row = el('div', 'row' + (isAud ? ' on' : ''));
+function reportFiles() {
+  const audio = PLAYERS.filter(p => S.audio.has(p.id)).map(p => p.id);
+  return selectedPeriods()
+    .filter(p => talkIn(p.id, audio) > 0)
+    .map(p => ({
+      period: p,
+      name: `${p.allTalk ? 'alltalk' : 'Team-A'}_${fileLabel(p)}.mp3`,
+    }));
+}
+
+function buildReport() {
+  const lines = [];
+  const rep = PLAYERS.filter(p => S.reported.has(p.id));
+  if (!rep.length) lines.push('Reported player(s): (select the reported player(s))');
+  else {
+    lines.push('Reported player(s):');
+    for (const p of rep) lines.push(`- ${p.name} (SteamID64: 765611…, https://steamcommunity.com/profiles/765611…)`);
+  }
+  lines.push('Reason: Toxic voice communication', '');
+  lines.push('Map: de_mirage — final score Team A 13 - 11 Team B');
+  lines.push('Demo: match.dem.zst (CS2 game version 14090)', '');
+
+  const files = reportFiles();
+  if (!files.length) {
+    lines.push('Evidence: (nothing selected to export)');
+    return lines.join('\n');
+  }
+  const fileOf = demoT => files.find(f => demoT >= f.period.start && demoT < f.period.start + f.period.length);
+  const audioIdx = new Set(PLAYERS.filter(p => S.audio.has(p.id)).map(p => pidx(p.id)));
+
+  if (S.marks.length) {
+    lines.push('Marked moments (where to listen in the audio files):');
+    S.marks.forEach((m, i) => {
+      const f = fileOf(m.start);
+      if (!f) {
+        lines.push(`  #${i + 1} (not in the selected files)`);
+        return;
+      }
+      const p = f.period;
+      const a = m.start - p.start;
+      const b = Math.min(m.end, p.start + p.length) - p.start;
+      lines.push(`  #${i + 1} ${f.name} at ${clock(a)}-${clock(b)}`);
+      const who = [...new Set((VOICE[p.id] || [])
+        .filter(v => audioIdx.has(v[0]) && v[1] < b && v[2] > a)
+        .map(v => PLAYERS[v[0]].name))].sort();
+      const tick = Math.round(m.start * TICK_RATE);
+      lines.push(`     ${periodShort(p)} (demo ${clock(m.start)}-${clock(m.end)}, tick ${tick})${who.length ? ' - speaking: ' + who.join(', ') : ''}`);
+    });
+    lines.push('');
+  }
+
+  lines.push('Evidence (voice extracted from the match demo; times are positions in each audio file):');
+  const others = new Set();
+  for (const f of files) {
+    const p = f.period;
+    lines.push('', `${f.name} (${clock(p.length)})`);
+    lines.push(p.allTalk
+      ? `  All-talk (both teams could hear each other) — ${periodLong(p)}`
+      : `  Voice comms of ${TEAM} (what this team heard) — ${periodLong(p)}`);
+    lines.push('  Full round in real time: 0:00 is the round start (freeze time included).');
+    let anyone = false;
+    for (const pl of PLAYERS) {
+      const spans = (VOICE[p.id] || []).filter(v => v[0] === pidx(pl.id) && S.audio.has(pl.id)).map(v => [v[1], v[2]]);
+      if (!spans.length) continue;
+      if (!S.reported.has(pl.id)) { others.add(pl.name); continue; }
+      anyone = true;
+      lines.push(`  ${pl.name} speaks at ${mergeSpans(spans).map(s => `${clock(s[0])}-${clock(s[1])}`).join(', ')}`);
+    }
+    if (!anyone) lines.push("  (the reported player(s) don't speak in this file)");
+    const at = S.marks
+      .map((m, i) => (fileOf(m.start) === f ? `#${i + 1} at ${clock(m.start - p.start)}-${clock(Math.min(m.end, p.start + p.length) - p.start)}` : ''))
+      .filter(Boolean);
+    if (at.length) lines.push(`  Marked: ${at.join(', ')}`);
+  }
+  if (others.size) lines.push('', `Also audible in the clips: ${[...others].sort().join(', ')}.`);
+  return lines.join('\n');
+}
+
+function fmtCut(sec) {
+  const s = Math.max(0, Math.round(sec));
+  return `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}`;
+}
+
+function clipName(c) {
+  const p = PERIODS.find(x => c.start >= x.start && c.start < x.start + x.length);
+  const who = S.audio.size === 1 ? lookup.name([...S.audio][0]).replace(/\s+/g, '-') : 'Team-A';
+  return `${who}_${p ? fileLabel(p) : 'R00'}_${fmtCut(c.start)}-${fmtCut(c.end)}.mp3`;
+}
+
+// ---------- rendering ----------
+
+function renderLists() {
+  const host = $('#landing-preview');
+  const rounds = $('.demo-rounds', host);
+  rounds.innerHTML = '';
+  for (const p of PERIODS) {
+    const talk = talkIn(p.id, ALL_IDS);
+    const row = periodRow(p, S.periods.has(p.id), talk, on => {
+      on ? S.periods.add(p.id) : S.periods.delete(p.id);
+      refresh();
+    });
+    row.dataset.period = p.id;
+    rounds.append(row);
+  }
+
+  const list = $('.demo-players', host);
+  list.innerHTML = '';
+  const report = S.tab === 'report';
+  if (report) {
+    const names = el('div', 'colnames');
+    names.append(el('span', '', t('right.colAudio')), el('span', 'grow', ''), el('span', '', t('right.colReport')));
+    list.append(names);
+  }
+  list.append(teamHead(TEAM, ALL_IDS, S.audio, () => { renderLists(); refresh(); },
+    report ? t('right.inAudio', { n: S.audio.size, total: ALL_IDS.length }) : t('left.listening')));
+  for (const pl of PLAYERS) {
+    const on = S.audio.has(pl.id);
+    const row = el('div', 'row' + (on ? ' on' : ''));
+    row.dataset.player = pl.id;
+    const cb = el('input');
+    cb.type = 'checkbox';
+    cb.checked = on;
+    cb.setAttribute('aria-label', pl.name);
     const dot = el('span', 'dot');
     dot.style.background = pl.color;
-    row.append(dot, el('span', 'pname', pl.name));
-    if (P.tab === 'report') {
-      const flag = el('button', 'flag' + (isRep ? ' on' : ''), isRep ? t('right.reported') : t('right.report'));
+    const talk = PERIODS.reduce((sum, p) => sum + talkIn(p.id, [pl.id]), 0);
+    row.append(cb, dot, el('span', 'pname', pl.name), el('span', 'talk' + (talk > 0 ? ' has' : ''), talk > 0 ? clock(talk) : '—'));
+    const toggle = () => {
+      on ? S.audio.delete(pl.id) : S.audio.add(pl.id);
+      if (!S.audio.has(pl.id)) S.reported.delete(pl.id);
+      renderLists();
+      refresh();
+    };
+    if (report) {
+      const rep = S.reported.has(pl.id);
+      const flag = el('button', 'flag' + (rep ? ' on' : ''), rep ? t('right.reported') : t('right.report'));
       flag.type = 'button';
+      flag.title = t('right.reportTip');
       flag.onclick = ev => {
         ev.stopPropagation();
-        P.reportedId = pl.id;
-        P.inAudio.add(pl.id);
-        renderLanding();
+        if (rep) S.reported.delete(pl.id);
+        else { S.reported.add(pl.id); S.audio.add(pl.id); }
+        renderLists();
+        refresh();
       };
       row.append(flag);
-    } else {
-      row.append(el('span', 'talk' + (isAud ? ' has' : ''), clock(pl.talk)));
     }
-    row.onclick = () => {
-      const locked = P.tab === 'report' && pl.id === P.reportedId;
-      if (!locked && P.inAudio.has(pl.id) && P.inAudio.size > 1) P.inAudio.delete(pl.id);
-      else P.inAudio.add(pl.id);
-      renderLanding();
-    };
-    plList.append(row);
+    cb.onclick = ev => { ev.stopPropagation(); toggle(); };
+    row.onclick = toggle;
+    list.append(row);
   }
-  plCol.append(plList);
-  cols.append(rdCol, plCol);
-  host.append(cols);
+}
 
-  const playerBox = el('div', 'preview-player');
-  const pTop = el('div', 'preview-ptop');
-  const rd = activeRound();
-  const playDummy = el('span', 'preview-play', '▶');
-  const pInfo = el('span', 'pwhere', `${roundTitle(rd)}${rd.allTalk ? ' · ' + t('period.allTalk') : ''} · ${clock(rd.dur)}`);
-  const pMode = el('span', 'hint', P.tab === 'report' ? t('landing.dragHint') : t('cut.hintTeam'));
-  pTop.append(playDummy, pInfo, pMode);
-
-  canvasEl = el('canvas', 'preview-wave');
-  const lane = el('div', P.tab === 'report' ? 'marklane' : 'cutlane');
-
-  const outBox = el('div', 'preview-output');
-  const updateOutput = () => {
-    outBox.innerHTML = '';
-    if (P.tab === 'report') {
-      const outHead = el('div', 'preview-outhead');
-      outHead.append(el('span', '', t('landing.outputReport')), el('span', 'preview-pill', 'MP3 · .zip'));
-      const pre = el('pre', 'preview-report', buildReportText());
-      outBox.append(outHead, pre);
-    } else {
-      const outHead = el('div', 'preview-outhead');
-      outHead.append(el('span', '', t('landing.outputClips')), el('span', 'preview-pill cut', t('landing.clipsZip', { n: P.cuts.length })));
-      const clips = el('div', 'preview-clips');
-      P.cuts.forEach((rg, idx) => {
-        const sTxt = clock(rg.s * rd.dur).replace(':', 'm') + 's';
-        const eTxt = clock(rg.e * rd.dur).replace(':', 'm') + 's';
-        const item = el('div', 'preview-cliprow');
-        item.append(
-          el('span', 'cutrange-idx', `#${idx + 1}`),
-          el('span', 'preview-clipname', `clip_${String(idx + 1).padStart(2, '0')}_${roundCode(rd)}_${sTxt}-${eTxt}.mp3`),
-          el('span', 'preview-clipdur', `${Math.max(1, Math.round((rg.e - rg.s) * rd.dur))}s`),
-        );
-        clips.append(item);
-      });
-      outBox.append(outHead, clips);
-    }
-  };
-
-  if (P.tab === 'report') {
-    lane.append(makeRangePill(lane, P.mark, 0, 'mark', () => { drawPreviewWave(); updateOutput(); }));
-    lane.addEventListener('pointerdown', ev => {
-      if (ev.target !== lane) return;
-      const rect = lane.getBoundingClientRect();
-      const center = Math.min(Math.max(0.08, (ev.clientX - rect.left) / Math.max(1, rect.width)), 0.92);
-      const half = (P.mark.e - P.mark.s) / 2;
-      P.mark.s = Math.max(0, Math.min(1 - half * 2, center - half));
-      P.mark.e = P.mark.s + half * 2;
-      renderLanding();
-    });
+function renderOutput() {
+  const host = $('#landing-preview');
+  const out = $('.preview-output', host);
+  out.innerHTML = '';
+  const head = el('div', 'preview-outhead');
+  if (S.tab === 'report') {
+    head.append(el('span', '', t('landing.outputReport')), el('span', 'preview-pill', 'MP3 · .zip'));
+    out.append(head, el('pre', 'preview-report', buildReport()));
   } else {
-    P.cuts.forEach((rg, idx) => {
-      lane.append(makeRangePill(lane, rg, idx, 'mark cut', () => { drawPreviewWave(); updateOutput(); }));
+    head.append(el('span', '', t('landing.outputClips')), el('span', 'preview-pill cut', t('landing.clipsZip', { n: S.cuts.length })));
+    const clips = el('div', 'preview-clips');
+    if (!S.cuts.length) clips.append(el('div', 'preview-cliprow dim', t('cut.noRanges')));
+    S.cuts.forEach((c, i) => {
+      const row = el('div', 'preview-cliprow');
+      row.append(
+        el('span', 'cutrange-idx', `#${i + 1}`),
+        el('span', 'preview-clipname', clipName(c)),
+        el('span', 'preview-clipdur', `${Math.max(1, Math.round(c.end - c.start))}s`),
+      );
+      clips.append(row);
     });
+    out.append(head, clips);
   }
-
-  const laneCaption = el('div', 'hint preview-caption', P.tab === 'report' ? t('landing.markHint') : t('landing.cutHint'));
-  playerBox.append(pTop, canvasEl, lane, laneCaption);
-  host.append(playerBox);
-
-  updateOutput();
-  host.append(outBox);
-  requestAnimationFrame(drawPreviewWave);
 }
 
-/** Redraw the landing preview waveform (e.g. on theme change or returning to the landing screen). */
+function renderCutList() {
+  renderRangeList($('#landing-preview .demo-cutlist'), S.cuts, {
+    player: cutPlayer,
+    emptyText: t('cut.noRanges'),
+    removeKey: 'cut.remove',
+    onRemove: c => setCuts(S.cuts.filter(o => o !== c)),
+  });
+}
+
+function setMarks(list) {
+  S.marks = list.slice().sort((a, b) => a.start - b.start);
+  reportPlayer.marksChanged();
+  renderOutput();
+}
+
+function setCuts(list) {
+  S.cuts = list.slice().sort((a, b) => a.start - b.start);
+  cutPlayer.marksChanged();
+  renderCutList();
+  renderOutput();
+}
+
+function refresh() {
+  const pv = buildPreview();
+  const player = S.tab === 'report' ? reportPlayer : cutPlayer;
+  player.set(pv, pv ? '' : t('left.selectSome'));
+  if (S.tab === 'cut') renderCutList();
+  renderOutput();
+}
+
+function renderTabs() {
+  const host = $('#landing-preview');
+  for (const b of host.querySelectorAll('.demo-tabs button')) setOn(b, b.dataset.tab === S.tab);
+  $('.demo-report', host).classList.toggle('hidden', S.tab !== 'report');
+  $('.demo-cut', host).classList.toggle('hidden', S.tab !== 'cut');
+}
+
+function setTab(tab) {
+  S.tab = tab;
+  renderTabs();
+  renderLists();
+  refresh();
+}
+
+function build() {
+  const host = $('#landing-preview');
+  host.innerHTML = '';
+  const head = el('div', 'preview-head');
+  const titleWrap = el('div', 'preview-titlewrap');
+  titleWrap.append(el('span', 'preview-badge'), el('span', 'preview-meta'));
+  const tabs = el('div', 'seg demo-tabs');
+  for (const tab of ['report', 'cut']) {
+    const b = el('button');
+    b.type = 'button';
+    b.dataset.tab = tab;
+    b.onclick = () => setTab(tab);
+    tabs.append(b);
+  }
+  head.append(titleWrap, tabs);
+  const status = el('div', 'demo-status hint');
+  status.setAttribute('role', 'status');
+
+  const cols = el('div', 'cols');
+  const rc = el('div', 'col');
+  rc.append(el('div', 'col-head demo-roundshead'), el('div', 'list demo-rounds'));
+  const pc = el('div', 'col');
+  pc.append(el('div', 'col-head demo-playershead'), el('div', 'list demo-players'));
+  cols.append(rc, pc);
+
+  const rep = el('div', 'demo-report');
+  const repPlayer = el('div', 'player');
+  rep.append(repPlayer);
+  const cut = el('div', 'demo-cut hidden');
+  const cutPlayerBox = el('div', 'player');
+  const cutList = el('div', 'cutranges');
+  cutList.append(el('div', 'cutranges-head demo-cuthead'), el('div', 'cutranges-list demo-cutlist'));
+  cut.append(cutPlayerBox, cutList);
+
+  const cursor = el('div', 'demo-cursor hidden');
+  cursor.innerHTML = '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 2l13 7.5-5.6 1.4L8 17z" fill="currentColor" stroke="var(--bg)" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+  host.append(head, status, cols, rep, cut, el('div', 'preview-output'), cursor);
+
+  reportPlayer = makePlayer(repPlayer, { lookup, marks: { list: () => S.marks, set: setMarks } });
+  cutPlayer = makePlayer(cutPlayerBox, { lookup, cuts: { list: () => S.cuts, set: setCuts } });
+  built = true;
+}
+
+// Fixed labels, filled again on a language change (the sample is built once so
+// its two players stay the same objects).
+function retitle() {
+  const host = $('#landing-preview');
+  $('.preview-badge', host).textContent = t('landing.badge');
+  $('.preview-meta', host).textContent = t('landing.matchMeta');
+  for (const b of host.querySelectorAll('.demo-tabs button')) b.textContent = t(b.dataset.tab === 'report' ? 'tab.report' : 'tab.cut');
+  $('.demo-roundshead', host).textContent = t('common.rounds');
+  $('.demo-playershead', host).textContent = t('common.players');
+  $('.demo-cuthead', host).textContent = t('cut.rangesTitle');
+}
+
+/** Render the sample on the start screen (also called on language change). */
+export function renderLanding() {
+  if (!$('#landing-preview')) return;
+  if (!built) build();
+  retitle();
+  reportPlayer.redraw();
+  cutPlayer.redraw();
+  renderTabs();
+  renderLists();
+  refresh();
+  renderStatus();
+}
+
+/** Redraw the sample (theme change or returning to the start screen). */
 export function redrawLanding() {
-  drawPreviewWave();
+  if (!built) return;
+  reportPlayer.redraw();
+  cutPlayer.redraw();
+  if (!demoVisible()) return;
+  startAttract();
 }
 
-/** Wire static landing-screen controls and resize handling. */
+// ---------- walkthrough (attract mode) ----------
+
+// The walkthrough plays once per visit. It ends for good when it finishes or
+// when the visitor clicks inside the sample; switching to another window or tab
+// only pauses it until they come back.
+let run = null;          // the walkthrough in progress: { stop: true } cancels it
+let done = false;        // it already played or the visitor took over
+let away = false;        // the window lost focus (alt-tab): hold still
+const reducedMotion = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function demoVisible() {
+  const empty = $('#empty');
+  return !!empty && !empty.classList.contains('hidden') && !document.hidden;
+}
+
+function renderStatus() {
+  const s = $('#landing-preview .demo-status');
+  if (s) s.textContent = run ? t('landing.watching') : t('landing.yourTurn');
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Wait while the visitor is in another window or tab, then go on.
+async function holdWhileAway(ctl) {
+  while (away || !demoVisible()) {
+    if (ctl.stop) throw ctl;
+    await sleep(200);
+  }
+}
+
+async function pause(ctl, ms) {
+  let left = ms;
+  while (left > 0) {
+    if (ctl.stop) throw ctl;
+    await holdWhileAway(ctl);
+    const step = Math.min(120, left);
+    await sleep(step);
+    left -= step;
+  }
+  if (ctl.stop) throw ctl;
+}
+
+let cursorAt = null; // { x, y } inside the card, once the cursor has appeared
+
+function pointIn(target, fx, fy) {
+  const h = $('#landing-preview').getBoundingClientRect();
+  const r = target.getBoundingClientRect();
+  return { x: r.left - h.left + r.width * fx, y: r.top - h.top + r.height * fy };
+}
+
+function placeCursor(p) {
+  const cur = $('#landing-preview .demo-cursor');
+  cur.classList.remove('hidden');
+  cur.style.transform = `translate(${p.x}px, ${p.y}px)`;
+  cursorAt = p;
+}
+
+const easeInOut = x => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+
+// Glide like a hand on a mouse: a slight arc instead of a straight line, slow
+// at both ends, and longer trips take a little longer.
+async function moveTo(ctl, target, fx = 0.5, fy = 0.5) {
+  if (!target) return;
+  const to = pointIn(target, fx, fy);
+  const card = $('#landing-preview').getBoundingClientRect();
+  const from = cursorAt || { x: card.width * 0.92, y: card.height * 0.9 };
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const dist = Math.hypot(dx, dy);
+  const bend = dist * 0.12;
+  const ctrl = { x: (from.x + to.x) / 2 - (dy / (dist || 1)) * bend, y: (from.y + to.y) / 2 + (dx / (dist || 1)) * bend };
+  const ms = Math.min(1100, 450 + dist * 1.1);
+  await holdWhileAway(ctl);
+  const t0 = performance.now();
+  for (;;) {
+    if (ctl.stop) throw ctl;
+    const k = Math.min(1, (performance.now() - t0) / ms);
+    const e = easeInOut(k);
+    const u = 1 - e;
+    placeCursor({
+      x: u * u * from.x + 2 * u * e * ctrl.x + e * e * to.x,
+      y: u * u * from.y + 2 * u * e * ctrl.y + e * e * to.y,
+    });
+    if (k >= 1) break;
+    await new Promise(r => requestAnimationFrame(r));
+  }
+}
+
+async function press(ctl) {
+  const cur = $('#landing-preview .demo-cursor');
+  cur.classList.add('press');
+  await pause(ctl, 150);
+  cur.classList.remove('press');
+}
+
+// Drag across a lane from fraction a to b of the preview, growing the range
+// as the cursor moves, the way a real drag looks.
+async function dragRange(ctl, lane, player, a, b, apply) {
+  const span = player.fileSpan();
+  if (!span) return;
+  const dur = player.previewDuration();
+  const toDemo = f => span.start + f * dur; // full-round sample: one period, no gaps
+  await moveTo(ctl, lane, a);
+  await pause(ctl, 250);
+  await press(ctl);
+  const ms = 1100;
+  const t0 = performance.now();
+  for (;;) {
+    if (ctl.stop) throw ctl;
+    const k = Math.min(1, (performance.now() - t0) / ms);
+    const f = a + (b - a) * easeInOut(k);
+    placeCursor(pointIn(lane, f, 0.5));
+    apply({ start: toDemo(a), end: toDemo(f) });
+    if (k >= 1) break;
+    await pause(ctl, 30);
+  }
+}
+
+// The sample opens on Round 7 ready to play; the walkthrough then plays it,
+// reports the loud player and marks the moment, so the report fills in.
+async function walkthrough(ctl) {
+  const host = $('#landing-preview');
+  const q = sel => $(sel, host);
+  await pause(ctl, START_DELAY_MS);
+
+  await moveTo(ctl, q('.demo-report .play'));
+  await pause(ctl, 250);
+  await press(ctl);
+  for (let i = 1; i <= 30; i++) { reportPlayer.seekTo(i * 0.4); await pause(ctl, 70); }
+  await pause(ctl, 400);
+
+  await moveTo(ctl, q('.demo-players [data-player="s3"] .flag'));
+  await pause(ctl, 300);
+  await press(ctl);
+  S.reported.add('s3');
+  renderLists();
+  refresh();
+  await pause(ctl, 900);
+
+  const base = [...S.marks];
+  await dragRange(ctl, q('.demo-report .marklane'), reportPlayer, 0.29, 0.66, m => setMarks([...base, m]));
+  await pause(ctl, 1500);
+}
+
+async function startAttract() {
+  if (run || done || !built || !demoVisible()) return;
+  if (reducedMotion()) {
+    done = true;
+    showStatic();
+    renderStatus();
+    return;
+  }
+  const ctl = { stop: false };
+  run = ctl;
+  renderStatus();
+  try {
+    await walkthrough(ctl);
+  } catch (e) {
+    if (e !== ctl) throw e;
+  } finally {
+    done = true;
+    run = null;
+    const cur = $('#landing-preview .demo-cursor');
+    if (cur) cur.classList.add('hidden');
+    renderStatus();
+  }
+}
+
+function stopWalkthrough() {
+  done = true;
+  if (run) run.stop = true;
+}
+
+/** End the walkthrough for good, e.g. when a demo is opened. */
+export const stopLanding = stopWalkthrough;
+
+// Reduced motion: no walkthrough, just a filled-in sample to try.
+function showStatic() {
+  resetState();
+  S.periods.add(2);
+  S.reported.add('s3');
+  setTab('report');
+  const sp = reportPlayer.fileSpan();
+  if (sp) setMarks([{ start: sp.start + 11, end: sp.start + 25 }]);
+}
+
+function takeOver(e) {
+  if (e.isTrusted) stopWalkthrough();
+}
+
+function startWhenShown() {
+  if (!done && !run) startAttract();
+}
+
+/** Wire static start-screen controls and the walkthrough hand-over. */
 export function initLanding() {
   const dropOpen = $('#drop-open');
   if (dropOpen) dropOpen.onclick = () => $('#open').click();
 
-  window.addEventListener('resize', () => {
-    if (!$('#empty').classList.contains('hidden')) drawPreviewWave();
-  });
+  const host = $('#landing-preview');
+  if (!host) return;
+  for (const type of ['pointerdown', 'keydown']) host.addEventListener(type, takeOver, true);
+  // Alt-tab or another browser tab only pauses it (see holdWhileAway).
+  window.addEventListener('blur', () => { away = true; });
+  window.addEventListener('focus', () => { away = false; });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) startWhenShown(); });
 }

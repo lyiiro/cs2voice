@@ -1,8 +1,8 @@
 // Shared match view and per-panel selection state (Listen, Export, Listen & Cut).
-export const PALETTE = [
-  '#ff7a1a', '#5aa0ff', '#4fd18b', '#e85d75', '#b48cff', '#ffd23f',
-  '#3dd6d0', '#ff9ecf', '#a3d65c', '#c9a27e', '#8fb3ff', '#ff6b3d',
-];
+// Player colours are theme tokens (--p0..--p11 in style.css) so each theme can
+// keep them readable on its own background; canvas code resolves them with
+// cssColor() in ui.js.
+export const PALETTE = Array.from({ length: 12 }, (_, i) => `var(--p${i})`);
 
 export const BOTH = '\u0000both'; // export team value: both teams (only for all-talk moments)
 

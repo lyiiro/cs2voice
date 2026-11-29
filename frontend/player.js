@@ -1,6 +1,6 @@
 import { t } from './i18n.js';
 import { colors, playerById, periodById } from './state.js';
-import { el, clock, cssVar, periodName } from './ui.js';
+import { el, clock, cssVar, cssColor, periodName } from './ui.js';
 
 // ---- file time <-> demo time (segments: {out, len, demo} in seconds) ----
 
@@ -102,6 +102,56 @@ export function drawLanes(g, w, h, lanes, hoveredLane = -1) {
   }
 }
 
+const ICON_PLAY = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 1.8v10.4a.6.6 0 0 0 .9.5l8.3-5.2a.6.6 0 0 0 0-1L4.4 1.3a.6.6 0 0 0-.9.5z" fill="currentColor"/></svg>';
+const ICON_PAUSE = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="2.5" y="1.5" width="3.2" height="11" rx=".8" fill="currentColor"/><rect x="8.3" y="1.5" width="3.2" height="11" rx=".8" fill="currentColor"/></svg>';
+
+// Every player on the page, so only one plays at a time and the keyboard
+// shortcuts (Space, arrows) reach the one the user touched last.
+const players = [];
+let lastUsed = null;
+
+/** The player keyboard shortcuts should drive: the last one used if it is on
+ *  screen, else the first visible player that has a mark/cut lane. */
+export function keyTarget() {
+  if (lastUsed && lastUsed.visible()) return lastUsed;
+  return players.find(p => p.hasLane && p.visible()) || players.find(p => p.visible()) || null;
+}
+
+/**
+ * Render the list of marks / cut ranges under a player: jump on click, × to
+ * remove. Shared by the Report tab (marks) and the Listen & Cut tab (cuts).
+ */
+export function renderRangeList(box, ranges, { player, emptyText, removeKey, onRemove }) {
+  box.innerHTML = '';
+  if (!ranges.length) {
+    box.append(el('div', 'none', emptyText));
+    return;
+  }
+  ranges.forEach((rg, idx) => {
+    const row = el('div', 'cutrange-row');
+    const pieces = player ? player.demoToFile(rg.start, rg.end) : [];
+    const dur = Math.max(0, rg.end - rg.start);
+    const jump = el('button', 'cutrange-jump');
+    jump.type = 'button';
+    jump.disabled = !pieces.length;
+    jump.append(
+      el('span', 'cutrange-idx', `#${idx + 1}`),
+      el('span', 'cutrange-span', `${clock(rg.start)} – ${clock(rg.end)}`),
+      el('span', 'cutrange-dur', pieces.length
+        ? `(${clock(dur)})`
+        : `(${clock(dur)} · ${t('cut.outsidePreview')})`),
+    );
+    if (pieces.length) jump.onclick = () => player.seekTo(pieces[0].s);
+    const del = el('button', 'cutrange-del', '×');
+    del.type = 'button';
+    del.title = t(removeKey);
+    del.setAttribute('aria-label', `${t(removeKey)} #${idx + 1}`);
+    del.onclick = () => onRemove(rg);
+    row.append(jump, del);
+    box.append(row);
+  });
+}
+
 function decodeBase64Bytes(b64) {
   const s = atob(b64 || '');
   const a = new Uint8Array(s.length);
@@ -109,11 +159,28 @@ function decodeBase64Bytes(b64) {
   return a;
 }
 
+/**
+ * Build a preview player inside `root`. `opts.marks` / `opts.cuts` add a
+ * range lane; `opts.lookup` ({ color, name, period }) replaces the match
+ * lookups from state.js (the landing sample has no real match).
+ */
 export function makePlayer(root, opts = {}) {
   root.innerHTML = '';
+  const look = opts.lookup || {
+    color: id => colors[id],
+    name: id => (playerById[id] || {}).name || String(id),
+    period: id => periodById[id],
+  };
   const ctl = el('div', 'pctl');
-  const play = el('button', 'play', '▶');
+  const play = el('button', 'play');
+  play.type = 'button';
   play.disabled = true;
+  const showPlaying = on => {
+    play.innerHTML = on ? ICON_PAUSE : ICON_PLAY;
+    const label = t(on ? 'player.pause' : 'player.play');
+    play.setAttribute('aria-label', label);
+    play.title = `${label} (${t('player.keys')})`;
+  };
   const time = el('span', 'ptime', '0:00 / 0:00');
   const where = el('span', 'pwhere', '');
   const status = el('span', 'pstatus', '');
@@ -170,11 +237,22 @@ export function makePlayer(root, opts = {}) {
   let visibleLanes = [];
   let hoveredLane = -1;
 
-  play.onclick = () => { audioEl.paused ? audioEl.play() : audioEl.pause(); };
-  audioEl.onplay = () => { play.textContent = '❚❚'; };
-  audioEl.onpause = () => { play.textContent = '▶'; };
-  audioEl.onended = () => { play.textContent = '▶'; };
+  showPlaying(false);
+  const togglePlay = () => {
+    if (!pv || !pv.duration) return;
+    if (audioEl.paused && audioEl.currentTime >= pv.duration) audioEl.currentTime = 0;
+    audioEl.paused ? audioEl.play().catch(() => {}) : audioEl.pause();
+  };
+  play.onclick = togglePlay;
+  audioEl.onplay = () => {
+    for (const other of players) if (other !== self) other.pause();
+    showPlaying(true);
+  };
+  audioEl.onpause = () => showPlaying(false);
+  audioEl.onended = () => showPlaying(false);
   audioEl.ontimeupdate = () => tick();
+  root.addEventListener('pointerdown', () => { lastUsed = self; }, true);
+  root.addEventListener('focusin', () => { lastUsed = self; });
 
   const segs = () => (pv && pv.segments) || [];
   const xToTime = clientX => {
@@ -251,8 +329,10 @@ export function makePlayer(root, opts = {}) {
       const hl = el('span', 'h l');
       const hr = el('span', 'h r');
       const lbl = el('span', 'mlbl', '#' + (i + 1));
-      const x = el('span', 'mx', '×');
+      const x = el('button', 'mx', '×');
+      x.type = 'button';
       x.title = t(laneCfg.removeKey);
+      x.tabIndex = -1; // keyboard users remove marks from the list under the player
       pill.append(hl, lbl, x, hr);
       x.onpointerdown = ev => ev.stopPropagation();
       x.onclick = ev => {
@@ -383,14 +463,20 @@ export function makePlayer(root, opts = {}) {
 
   function tick() {
     if (!pv) return;
-    const now = audioEl.currentTime || 0;
+    let now = audioEl.currentTime || 0;
+    // The preview length is authoritative: the audio may run longer (the start
+    // page reuses one silent clip for every selection), so stop at its end.
+    if (now >= pv.duration && !audioEl.paused) {
+      audioEl.pause();
+      audioEl.currentTime = now = pv.duration;
+    }
     time.textContent = `${clock(now)} / ${clock(pv.duration)}`;
     let seg = null;
     for (const s of segs()) {
       if (now >= s.out - 0.01) seg = s;
     }
     if (seg) {
-      const p = periodById[seg.period];
+      const p = look.period(seg.period);
       const demoT = seg.demo + Math.min(Math.max(0, now - seg.out), seg.len);
       const name = p ? periodName(p) : '';
       const sinceStart = p ? demoT - p.start : 0;
@@ -404,9 +490,17 @@ export function makePlayer(root, opts = {}) {
     draw();
   }
 
-  return {
+  const self = {
+    hasLane: !!laneCfg,
+    visible() { return root.offsetParent !== null; },
+    pause() { audioEl.pause(); },
+    togglePlay,
+    /** Move the playhead by `sec` seconds (negative = back). */
+    seekBy(sec) { if (pv && pv.duration) self.seekTo((audioEl.currentTime || 0) + sec); },
+    /** Jump to the start (`false`) or the end (`true`) of the preview. */
+    seekEdge(end) { if (pv && pv.duration) self.seekTo(end ? pv.duration : 0); },
     loading() { status.textContent = t('player.preparing'); },
-    redraw() { if (pv) tick(); else draw(); renderMarks(); }, // tick also re-translates the "where" text
+    redraw() { showPlaying(!audioEl.paused); if (pv) tick(); else draw(); renderMarks(); }, // tick also re-translates the "where" text
     marksChanged() { renderMarks(); draw(); },
     toggleMark,
     demoToFile: (a, b) => demoToFile(segs(), a, b),
@@ -423,6 +517,7 @@ export function makePlayer(root, opts = {}) {
     },
     set(v, msg) {
       audioEl.pause();
+      showPlaying(false); // also re-labels players built before the language loaded
       pv = v;
       status.textContent = msg || '';
       legend.innerHTML = '';
@@ -440,7 +535,7 @@ export function makePlayer(root, opts = {}) {
         renderMarks();
         return;
       }
-      const allPeaks = (v.peaks || []).map(decodeBase64Bytes);
+      const allPeaks = v.peakBytes || (v.peaks || []).map(decodeBase64Bytes);
       const rawLanes = (v.wavePlayers || []).map((id, i) => ({
         id,
         pk: allPeaks[i] || new Uint8Array(0),
@@ -455,8 +550,9 @@ export function makePlayer(root, opts = {}) {
         const n = pk.length;
         return {
           id,
-          color: colors[id] || '#888',
-          label: (playerById[id] || {}).name || String(id),
+          get color() { return cssColor(look.color(id)); }, // theme token, read at draw time
+          cssColor: look.color(id),
+          label: look.name(id),
           level(col, step, w) {
             const b0 = Math.floor((col * step) / w * n);
             const b1 = Math.max(b0 + 1, Math.floor(((col + 1) * step) / w * n));
@@ -470,7 +566,7 @@ export function makePlayer(root, opts = {}) {
       visibleLanes.forEach((laneObj, idx) => {
         const s = el('span');
         const d = el('span', 'dot');
-        d.style.background = laneObj.color;
+        d.style.background = laneObj.cssColor;
         s.append(d, laneObj.label);
         s.onpointerenter = () => { hoveredLane = idx; draw(); };
         s.onpointerleave = () => { hoveredLane = -1; draw(); };
@@ -483,4 +579,6 @@ export function makePlayer(root, opts = {}) {
       tick();
     },
   };
+  players.push(self);
+  return self;
 }

@@ -3,11 +3,12 @@
 import { t, initLang } from './i18n.js';
 import { M, R, C, activeTab, setActiveTab, setMatch, snapshotState, restoreState } from './state.js';
 import { api, pickDemoFile, browserSupported, missingFeatures, setProgressHandler, revokeAllPreviewUrls } from './api.js';
-import { $, $$, el, debounce, store, tabStore, showError } from './ui.js';
+import { $, $$, el, debounce, store, tabStore, showError, showWarning, showUndo } from './ui.js';
+import { keyTarget } from './player.js';
 import { initListenPanel, setupListen, renderLeft, redrawListen } from './listen_panel.js';
 import { initExportPanel, setupExport, renderExportOnLang, redrawExport, toggleReportMark } from './export_panel.js';
 import { initCut, setupCut, renderCut, redrawCut, onShowCut, toggleCutRange } from './cut.js';
-import { initLanding, renderLanding, redrawLanding } from './landing.js';
+import { initLanding, renderLanding, redrawLanding, stopLanding } from './landing.js';
 
 initListenPanel();
 initExportPanel();
@@ -41,7 +42,11 @@ function renderInfo() {
 }
 
 function applyTab() {
-  $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === activeTab));
+  $$('#tabs button').forEach(b => {
+    b.classList.toggle('on', b.dataset.tab === activeTab);
+    b.setAttribute('aria-selected', b.dataset.tab === activeTab ? 'true' : 'false');
+    b.tabIndex = b.dataset.tab === activeTab ? 0 : -1;
+  });
   if (!M) return;
   $('#main').classList.toggle('hidden', activeTab !== 'report');
   $('#cutview').classList.toggle('hidden', activeTab !== 'cut');
@@ -52,13 +57,7 @@ function setup() {
   revokeAllPreviewUrls();
   renderInfo();
 
-  const w = $('#warnings');
-  if (M.warnings && M.warnings.length) {
-    w.textContent = M.warnings.join('  •  ');
-    w.classList.remove('hidden');
-  } else {
-    w.classList.add('hidden');
-  }
+  showWarning(M.warnings && M.warnings.length ? M.warnings.join('  •  ') : '');
 
   setupListen();
   setupExport();
@@ -104,6 +103,7 @@ function pruneSessions(now = Date.now()) {
 }
 
 function showLoading(name) {
+  stopLanding(); // a drop on the page never touches the sample, so end its walkthrough here
   $('#warnings').classList.add('hidden');
   $('#empty').classList.add('hidden');
   $('#main').classList.add('hidden');
@@ -124,6 +124,8 @@ function showMatch({ key, match, cached }, seq) {
   saveSession(); // the demo open until now
   setMatch(match);
   demoKey = key || '';
+  // Reopened inside the undo window of its removal: keep it.
+  if (demoKey) setPendingForgets(pendingForgets().filter(k => k !== demoKey));
   openedFromCache = !!cached;
   sessionSaved = false;
   sessionRev = 0;
@@ -192,9 +194,34 @@ function showEmpty() {
   redrawLanding();
 }
 
+// Removals wait for the undo window, so they are noted here first: a reload
+// inside that window still forgets the demo on the next start.
+const FORGET_KEY = 'pendingForget';
+let forgetsFlushed = false;
+
+function pendingForgets() {
+  try { return JSON.parse(store.get(FORGET_KEY)) || []; } catch { return []; }
+}
+
+function setPendingForgets(keys) {
+  if (keys.length) store.set(FORGET_KEY, JSON.stringify(keys));
+  else store.remove(FORGET_KEY);
+}
+
+async function forgetDemo(key) {
+  await api('ForgetDemo', key).catch(showError);
+  store.remove(SESSION_PREFIX + key);
+  setPendingForgets(pendingForgets().filter(k => k !== key));
+}
+
 async function renderRecent() {
   const box = $('#recent');
   const list = $('#recentlist');
+  // Only the first render flushes: later ones may run while an undo is open.
+  if (!forgetsFlushed) {
+    forgetsFlushed = true;
+    for (const k of pendingForgets()) await forgetDemo(k);
+  }
   let res;
   try { res = await api('ListRecent'); } catch { res = { entries: [] }; }
   pruneSessions();
@@ -207,18 +234,34 @@ async function renderRecent() {
     const open = el('button', 'recent-open');
     open.append(el('b', '', e.map || e.file || '?'));
     if (e.score) open.append(el('span', '', e.score));
-    if (e.faceitMatchId) open.append(el('span', 'dim', e.faceitMatchId));
     const saved = readSession(e.key);
     const marks = saved && saved.R && Array.isArray(saved.R.marks) ? saved.R.marks.length : 0;
     if (marks) open.append(el('span', 'recent-marks', t('recent.marks', { n: marks })));
     open.append(el('span', 'dim', t('recent.opened', { when: fmt.format(new Date(e.openedAt)) })));
     open.onclick = () => openRecent(e.key, e.file || e.map);
     const del = el('button', 'btn icon', '×');
+    del.type = 'button';
     del.title = t('recent.remove');
-    del.onclick = async () => {
-      await api('ForgetDemo', e.key).catch(showError);
-      store.remove(SESSION_PREFIX + e.key);
-      renderRecent();
+    del.setAttribute('aria-label', `${t('recent.remove')}: ${e.map || e.file || '?'}`);
+    // Hide the row now and forget the demo only once the undo window has passed:
+    // the parsed voice cannot be brought back without the demo file.
+    del.onclick = () => {
+      li.classList.add('hidden');
+      box.classList.toggle('hidden', [...list.children].every(r => r.classList.contains('hidden')));
+      setPendingForgets([...pendingForgets().filter(k => k !== e.key), e.key]);
+      showUndo(
+        t('recent.removed', { name: e.map || e.file || '?' }),
+        () => {
+          setPendingForgets(pendingForgets().filter(k => k !== e.key));
+          li.classList.remove('hidden');
+          box.classList.remove('hidden');
+        },
+        async () => {
+          if (!pendingForgets().includes(e.key)) return; // reopened meanwhile
+          await forgetDemo(e.key);
+          renderRecent();
+        },
+      );
     };
     li.append(open, del);
     list.append(li);
@@ -276,6 +319,19 @@ $$('#tabs button').forEach(b => {
     setActiveTab(b.dataset.tab);
     applyTab();
   };
+});
+
+// ARIA tabs pattern: arrows and Home/End move between tabs and select them.
+$('#tabs').addEventListener('keydown', e => {
+  const tabs = $$('#tabs button');
+  const i = tabs.indexOf(document.activeElement);
+  if (i < 0) return;
+  const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: tabs.length - 1 }[e.key];
+  if (to === undefined) return;
+  e.preventDefault();
+  const next = tabs[(to + tabs.length) % tabs.length];
+  next.focus();
+  next.click();
 });
 
 $('#theme').onclick = () => {
@@ -341,10 +397,28 @@ document.body.addEventListener('drop', e => {
   else showError(t('app.notDemo'));
 });
 
+$('#warnclose').onclick = () => $('#warnings').classList.add('hidden');
+
 window.addEventListener('keydown', e => {
+  if (!M || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.closest && e.target.closest('textarea, input[type=text], select')) return;
-  if ((e.key === 'm' || e.key === 'M') && activeTab === 'report') { toggleReportMark(); e.preventDefault(); }
-  if ((e.key === 'c' || e.key === 'C') && activeTab === 'cut') { toggleCutRange(); e.preventDefault(); }
+  if ((e.key === 'm' || e.key === 'M') && activeTab === 'report') { toggleReportMark(); e.preventDefault(); return; }
+  if ((e.key === 'c' || e.key === 'C') && activeTab === 'cut') { toggleCutRange(); e.preventDefault(); return; }
+  // Space would also press a focused button or tick a checkbox: leave those alone.
+  if (e.target.closest && e.target.closest('button, a, input, [role=tab]')) return;
+  const p = keyTarget();
+  if (!p) return;
+  const step = e.shiftKey ? 1 : 5;
+  const keys = {
+    ' ': () => p.togglePlay(),
+    k: () => p.togglePlay(),
+    K: () => p.togglePlay(),
+    ArrowLeft: () => p.seekBy(-step),
+    ArrowRight: () => p.seekBy(step),
+    Home: () => p.seekEdge(false),
+    End: () => p.seekEdge(true),
+  };
+  if (keys[e.key]) { keys[e.key](); e.preventDefault(); }
 });
 
 // ---------- startup ----------

@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CS2 Voice — toxic.report</title>
+  <title>TOXIC.REPORT — CS2 voice from FACEIT demos</title>
   <meta name="description" content="Extract player voice chat from CS2 FACEIT demos (.dem, .dem.zst) directly in your browser. Listen per team and round, cut clips, and export report evidence.">
   <link rel="canonical" href="https://toxic.report/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://toxic.report/">
-  <meta property="og:title" content="CS2 Voice — toxic.report">
+  <meta property="og:title" content="TOXIC.REPORT — CS2 voice from FACEIT demos">
   <meta property="og:description" content="Extract player voice chat from CS2 FACEIT demos (.dem, .dem.zst) directly in your browser. Listen per team and round, cut clips, and export report evidence.">
   <meta property="og:image" content="https://toxic.report/appicon.png">
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -22,19 +22,19 @@
 </head>
 <body data-file-drop-target>
   <header id="top">
-    <div class="brand">CS2 Voice</div>
+    <div class="brand">TOXIC<span class="brand-dot">.</span>REPORT</div>
     <button id="open" class="btn primary" data-i18n="app.open">Open demo</button>
     <input type="file" id="fileinput" accept=".dem,.zst" class="hidden">
-    <nav id="tabs" class="seg tabs hidden">
-      <button data-tab="report" class="on" data-i18n="tab.report">Report</button>
-      <button data-tab="cut" data-i18n="tab.cut">Listen & Cut</button>
+    <nav id="tabs" class="seg tabs hidden" role="tablist" data-i18n-aria="tab.list" aria-label="Views">
+      <button type="button" role="tab" id="tab-report" aria-controls="main" aria-selected="true" data-tab="report" class="on" data-i18n="tab.report">Report</button>
+      <button type="button" role="tab" id="tab-cut" aria-controls="cutview" aria-selected="false" tabindex="-1" data-tab="cut" data-i18n="tab.cut">Listen & Cut</button>
     </nav>
     <div id="matchinfo" class="matchinfo"></div>
     <div class="headtools">
       <select id="lang" class="hidden" data-i18n-title="app.language"></select>
-      <button id="theme" class="btn icon" data-i18n-title="app.theme">◐</button>
-      <a id="github" class="btn icon" href="https://github.com/lyiiro/cs2voice" target="_blank" rel="noopener noreferrer" data-i18n-title="app.github" aria-label="GitHub"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
-      <button id="about" class="btn icon" data-i18n-title="app.about">ⓘ</button>
+      <button type="button" id="theme" class="btn icon" data-i18n-title="app.theme" data-i18n-aria="app.theme" aria-label="Light / dark theme"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z" fill="currentColor"/></svg></button>
+      <a id="github" class="btn icon" href="https://github.com/lyiiro/cs2voice" target="_blank" rel="noopener noreferrer" data-i18n-title="app.github" data-i18n-aria="app.github" aria-label="GitHub repository"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+      <button type="button" id="about" class="btn icon" data-i18n-title="app.about" data-i18n-aria="app.about" aria-label="About TOXIC.REPORT"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="7.25" y="7" width="1.5" height="4.5" rx=".75" fill="currentColor"/><circle cx="8" cy="5" r=".95" fill="currentColor"/></svg></button>
     </div>
   </header>
 
@@ -57,25 +57,34 @@
       <button class="btn primary" id="closeabout" data-i18n="about.close">Close</button>
     </div>
   </dialog>
-  <div id="warnings" class="warnings hidden"></div>
+  <div id="warnings" class="warnings hidden" role="alert">
+    <span id="warntext"></span>
+    <button type="button" id="warnclose" class="btn icon warnclose" data-i18n-title="warn.dismiss" data-i18n-aria="warn.dismiss" aria-label="Dismiss">×</button>
+  </div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <section id="empty" class="empty">
     <div class="landing">
       <div class="landing-dropcol">
+        <div class="hero">
+          <h1 class="hero-title">TOXIC<span class="brand-dot">.</span>REPORT</h1>
+          <p class="hero-sub"><span data-i18n="landing.tagline">Hear what each team heard in a CS2 FACEIT demo.</span><br><span data-i18n="landing.tagline2">Mark the toxic moments, then export clips and a report.</span></p>
+        </div>
         <div class="drop" id="dropzone">
           <div class="drop-title" data-i18n="app.dropTitle">Drop a CS2 demo here</div>
-          <div class="drop-sub" data-i18n="app.dropSub">.dem or .dem.zst (FACEIT) — or click Open demo</div>
+          <div class="drop-sub" data-i18n="app.dropSub">.dem or .dem.zst from FACEIT</div>
           <div class="drop-actions">
             <button type="button" class="btn primary" id="drop-open" data-i18n="app.open">Open demo</button>
           </div>
-          <div class="drop-privacy" data-i18n="app.privacy">Your demo never leaves your computer — everything runs in your browser.</div>
+          <div class="drop-privacy" data-i18n="app.privacy">Your demo never leaves your computer.</div>
         </div>
-        <div class="landing-steps">
-          <span data-i18n="landing.step1">1. Drop .dem / .dem.zst</span>
-          <span class="landing-step-sep">·</span>
-          <span data-i18n="landing.step2">2. Listen per round & team</span>
-          <span class="landing-step-sep">·</span>
-          <span data-i18n="landing.step3">3. Export clips + report</span>
+        <div id="recent" class="recent hidden">
+          <div class="recent-head">
+            <h3 data-i18n="recent.title">Recent demos</h3>
+            <button type="button" id="clearsaved" class="linkbtn sub" data-i18n="recent.clear">Delete saved demos</button>
+          </div>
+          <ul id="recentlist"></ul>
+          <div class="recent-note" data-i18n="recent.note">Kept only in this browser, for 7 days after you last open them.</div>
         </div>
       </div>
 
@@ -83,17 +92,10 @@
         <div class="preview-card" id="landing-preview"></div>
       </div>
     </div>
-    <div id="recent" class="recent hidden">
-      <div class="recent-head">
-        <h3 data-i18n="recent.title">Recent demos</h3>
-        <button id="clearsaved" class="btn" data-i18n="recent.clear">Delete saved demos</button>
-      </div>
-      <ul id="recentlist"></ul>
-      <div class="recent-note" data-i18n="recent.note">Saved only in this browser, voice included, and deleted after 7 days without opening.</div>
-    </div>
   </section>
 
   <section id="loading" class="empty hidden">
+    <h1 class="hero-title">TOXIC<span class="brand-dot">.</span>REPORT</h1>
     <div class="drop">
       <div class="spinner"></div>
       <div class="drop-title" data-i18n="app.reading">Reading demo…</div>
@@ -103,7 +105,7 @@
     </div>
   </section>
 
-  <main id="main" class="hidden">
+  <main id="main" class="hidden" role="tabpanel" aria-labelledby="tab-report">
     <!-- LEFT: listen -->
     <section class="panel" id="left">
       <div class="panel-head">
@@ -112,11 +114,11 @@
       </div>
       <div class="cols">
         <div class="col">
-          <div class="col-head"><span data-i18n="common.rounds">Rounds</span> <span class="links"><a data-act="all" data-i18n="common.all">all</a> · <a data-act="none" data-i18n="common.none">none</a> · <a data-act="talk" data-i18n="common.withTalk">with talk</a></span></div>
+          <div class="col-head"><span data-i18n="common.rounds">Rounds</span> <span class="links"><button type="button" class="linkbtn" data-act="all" data-i18n="common.all">all</button> · <button type="button" class="linkbtn" data-act="none" data-i18n="common.none">none</button> · <button type="button" class="linkbtn" data-act="talk" data-i18n="common.withTalk">with talk</button></span></div>
           <div class="list periods"></div>
         </div>
         <div class="col">
-          <div class="col-head"><span data-i18n="common.players">Players</span> <span class="links"><a data-act="all" data-i18n="common.all">all</a> · <a data-act="none" data-i18n="common.none">none</a></span></div>
+          <div class="col-head"><span data-i18n="common.players">Players</span> <span class="links"><button type="button" class="linkbtn" data-act="all" data-i18n="common.all">all</button> · <button type="button" class="linkbtn" data-act="none" data-i18n="common.none">none</button></span></div>
           <div class="list players"></div>
         </div>
       </div>
@@ -136,11 +138,11 @@
       </div>
       <div class="cols">
         <div class="col">
-          <div class="col-head"><span data-i18n="common.rounds">Rounds</span> <span class="links"><a data-act="all" data-i18n="common.all">all</a> · <a data-act="none" data-i18n="common.none">none</a> · <a data-act="copy" data-i18n="right.copyFromListen">copy from Listen</a></span></div>
+          <div class="col-head"><span data-i18n="common.rounds">Rounds</span> <span class="links"><button type="button" class="linkbtn" data-act="all" data-i18n="common.all">all</button> · <button type="button" class="linkbtn" data-act="none" data-i18n="common.none">none</button> · <button type="button" class="linkbtn" data-act="copy" data-i18n="right.copyFromListen">copy from Listen</button></span></div>
           <div class="list periods"></div>
         </div>
         <div class="col">
-          <div class="col-head"><span data-i18n="common.players">Players</span> <span class="links"><a data-act="clearrep" data-i18n="right.clearReported">clear reported</a></span></div>
+          <div class="col-head"><span data-i18n="common.players">Players</span> <span class="links"><button type="button" class="linkbtn" data-act="clearrep" data-i18n="right.clearReported">clear reported</button></span></div>
           <div class="list players"></div>
         </div>
       </div>
@@ -156,37 +158,44 @@
       </div>
       <div class="files"></div>
       <div class="player"></div>
-      <div class="exportbar">
-        <div class="seg delivery" id="exportdelivery">
-          <button data-delivery="zip" class="on" data-i18n="export.zip">One .zip</button>
-          <button data-delivery="files" data-i18n="export.files">Separate files</button>
+      <div class="cutranges marklist">
+        <div class="cutranges-head">
+          <span data-i18n="marks.title">Marks</span>
+          <button type="button" id="clearmarks" class="linkbtn sub hidden"></button>
         </div>
-        <button class="btn primary" id="export" data-i18n="right.export">Export…</button>
-        <button class="btn hidden" id="exportdir" data-i18n="export.saveFolder">Save to folder…</button>
-        <span id="exportmsg" class="hint"></span>
+        <div id="marklist" class="cutranges-list"></div>
       </div>
       <div class="report">
         <div class="report-head">
           <span data-i18n="report.title">Report</span>
-          <a id="clearmarks" class="sub hidden"></a>
-          <a id="regen" class="sub" data-i18n="report.regenerate">regenerate</a>
-          <button class="btn copy" id="copyreport" data-i18n="report.copy">Copy report</button>
+          <span id="reportedited" class="edited hidden" data-i18n="report.edited">Edited — won't update automatically</span>
+          <button type="button" id="regen" class="linkbtn sub" data-i18n="report.regenerate">regenerate</button>
+          <button type="button" class="btn copy" id="copyreport" data-i18n="report.copy">Copy report</button>
         </div>
         <div class="reasons">
           <span class="sub" data-i18n="reason.label">Reason</span>
           <span id="reasonchips"></span>
-          <input type="text" id="reasonother" data-i18n-ph="reason.otherPh" placeholder="Other reason (in English)">
+          <input type="text" id="reasonother" data-i18n-ph="reason.otherPh" data-i18n-aria="reason.otherPh" placeholder="Other reason (in English)">
         </div>
-        <textarea id="report" spellcheck="false" rows="5"></textarea>
+        <textarea id="report" spellcheck="false" rows="5" data-i18n-aria="report.title" aria-label="Report"></textarea>
       </div>
-      <div class="faceitbar">
-        <button class="btn faceit" id="faceit" data-i18n="faceit.open">Open a FACEIT support ticket</button>
-        <span class="hint" data-i18n="faceit.hint">Paste the report there and attach the exported files.</span>
+      <div class="actionbar">
+        <div class="seg delivery" id="exportdelivery">
+          <button type="button" data-delivery="zip" class="on" data-i18n="export.zip">One .zip</button>
+          <button type="button" data-delivery="files" data-i18n="export.files">Separate files</button>
+        </div>
+        <button type="button" class="btn primary" id="export" data-i18n="right.export">Export…</button>
+        <button type="button" class="btn hidden" id="exportdir" data-i18n="export.saveFolder">Save to folder…</button>
+        <span id="exportmsg" class="hint" role="status"></span>
+        <div class="faceit-group">
+          <button type="button" class="btn faceit" id="faceit" data-i18n="faceit.open" aria-describedby="faceit-hint">Open a FACEIT support ticket</button>
+          <span id="faceit-hint" class="faceit-hint" data-i18n="faceit.hint">Paste the report there and attach the exported files.</span>
+        </div>
       </div>
     </section>
   </main>
 
-  <section id="cutview" class="cutview hidden">
+  <section id="cutview" class="cutview hidden" role="tabpanel" aria-labelledby="tab-cut">
     <section class="panel" id="cutpanel">
       <div class="panel-head">
         <h2 data-i18n="cut.title">Listen & Cut</h2>
@@ -195,11 +204,11 @@
       </div>
       <div class="cols">
         <div class="col">
-          <div class="col-head"><span data-i18n="common.rounds">Rounds</span> <span class="links"><a data-act="all" data-i18n="common.all">all</a> · <a data-act="none" data-i18n="common.none">none</a> · <a data-act="talk" data-i18n="common.withTalk">with talk</a></span></div>
+          <div class="col-head"><span data-i18n="common.rounds">Rounds</span> <span class="links"><button type="button" class="linkbtn" data-act="all" data-i18n="common.all">all</button> · <button type="button" class="linkbtn" data-act="none" data-i18n="common.none">none</button> · <button type="button" class="linkbtn" data-act="talk" data-i18n="common.withTalk">with talk</button></span></div>
           <div class="list periods"></div>
         </div>
         <div class="col">
-          <div class="col-head"><span data-i18n="common.players">Players</span> <span class="links"><a data-act="all" data-i18n="common.all">all</a> · <a data-act="none" data-i18n="common.none">none</a></span></div>
+          <div class="col-head"><span data-i18n="common.players">Players</span> <span class="links"><button type="button" class="linkbtn" data-act="all" data-i18n="common.all">all</button> · <button type="button" class="linkbtn" data-act="none" data-i18n="common.none">none</button></span></div>
           <div class="list players"></div>
         </div>
       </div>
@@ -211,19 +220,19 @@
       <div class="cutranges">
         <div class="cutranges-head">
           <span data-i18n="cut.rangesTitle">Cut ranges</span>
-          <a id="cut-whole" class="sub" data-i18n="cut.selectWhole">select whole preview</a>
-          <a id="cut-clear" class="sub hidden"></a>
+          <button type="button" id="cut-whole" class="linkbtn sub" data-i18n="cut.selectWhole">select whole preview</button>
+          <button type="button" id="cut-clear" class="linkbtn sub hidden"></button>
         </div>
         <div id="cut-rangelist" class="cutranges-list"></div>
       </div>
       <div class="opts">
         <div class="seg format"><button data-format="mp3" class="on">MP3</button><button data-format="wav">WAV</button></div>
-        <div class="seg bundle"><button data-bundle="zip" class="on" data-i18n="cut.bundleZip">One .zip</button><button data-bundle="files" data-i18n="cut.bundleFiles">Separate files</button></div>
+        <div class="seg bundle"><button type="button" data-bundle="zip" class="on" data-i18n="cut.bundleZip">One .zip</button><button type="button" data-bundle="files" data-i18n="cut.bundleFiles">Separate files</button></div>
         <label class="chk matchid hidden" data-i18n-title="right.matchIdTip"><input type="checkbox" class="incid"> <span data-i18n="right.matchId">Match ID in file names</span></label>
       </div>
-      <div class="exportbar">
-        <button class="btn primary" id="cut-export" data-i18n="cut.export">Export clips…</button>
-        <span id="cut-exportmsg" class="hint"></span>
+      <div class="actionbar">
+        <button type="button" class="btn primary" id="cut-export" data-i18n="cut.export">Export clips…</button>
+        <span id="cut-exportmsg" class="hint" role="status"></span>
       </div>
     </section>
   </section>

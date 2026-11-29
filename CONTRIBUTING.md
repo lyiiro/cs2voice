@@ -7,18 +7,21 @@ and export audio evidence with an English report for FACEIT support.
 
 ## Core principles
 
-1. **Privacy first:** Everything runs 100% locally in the browser. Never upload
-   demos, phone home, or add analytics/telemetry.
-2. **Domain rules (do not break):**
-   - **Teams are never mixed.** Each audio file represents what one team heard.
-   - **All-talk is the only exception**, detected strictly from FACEIT chat
-     notices (`[FACEIT^] Alltalk enabled.` / `Alltalk disabled.`) via
-     `internal/rules/rules.json`. When in doubt, never mix teams.
-   - **Exports are never volume-normalized** (loudness/mic-spam is evidence).
-     "Even out volume" is a listening-only preview option.
-   - **Reports are always in English**, regardless of UI language.
-   - **FACEIT demos only** (`.dem.zst` or `.dem`).
+1. **Hard rules (the only non-negotiable ones):**
+   - **Privacy first:** Everything runs 100% locally in the browser. Never
+     upload demos, phone home, or add analytics/telemetry.
    - **No CS2 or FACEIT trademarks/logos** in UI assets.
+2. **Design decisions (maintainer's call):** these describe how the app works
+   today. Keep them unless the maintainer decides otherwise:
+   - **Teams are kept separate.** Each audio file represents what one team
+     heard.
+   - **All-talk is the exception**, detected from FACEIT chat notices
+     (`[FACEIT^] Alltalk enabled.` / `Alltalk disabled.`) via
+     `internal/rules/rules.json`. When in doubt, teams stay separate.
+   - **Exports are not volume-normalized**, because loudness and mic spam can
+     be evidence. "Even out volume" is a listening-only preview option.
+   - **Reports are in English**, regardless of UI language.
+   - **FACEIT demos only** (`.dem.zst` or `.dem`).
 
 ## Architecture overview
 
@@ -113,9 +116,9 @@ Keep the codebase straightforward, predictable, and easy for a human to read
 top to bottom:
 
 - **Comment *why* and invariants, not *what*.** If the code clearly states what
-  it does, don't repeat it in a comment. Document non-obvious domain reasons
-  (e.g., why exports aren't normalized, why `Uint8Array` chunks from WASM are
-  copied, why `GOGC=200` is used) and tricky edge-case invariants.
+  it does, don't repeat it in a comment. Document non-obvious reasons (e.g.,
+  why exports aren't normalized by design, why `Uint8Array` chunks from WASM
+  are copied, why `GOGC=200` is used) and tricky edge-case invariants.
 - **Document exported Go symbols** with concise Go doc comments starting with
   the symbol name (`// NewPlan lays out ...`).
 - **Keep modules cohesive:** avoid scattering trivial one-function files,

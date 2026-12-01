@@ -9,52 +9,62 @@ repository.
 Workers + native ES modules) that extracts player voice from **Counter-Strike 2
 FACEIT demos** (`*.dem.zst` or `*.dem`) entirely inside the user's browser.
 
-- **Privacy invariant:** Everything runs client-side. Nothing is ever uploaded,
-  and no external analytics, tracking, or third-party API calls may be added.
-  The only thing kept between visits is the saved-demo cache, inside the
-  browser: the parsed match (voice included) in OPFS and the user's
-  selections/marks in `localStorage`, dropped after 7 days without opening and
-  deletable from the start screen.
+- **Name:** the public site is **TOXIC.REPORT** (header, page title, About);
+  CS2 Voice is the repository and project name.
+- **Privacy:** everything runs client-side (see the hard rules in section 2).
 - **License:** MIT (`LICENSE`). Third-party notices and vendored library rules
   (including keeping LGPL `frontend/vendor/mp3.wasm` as a separate replaceable
   file) are tracked in `THIRD_PARTY_NOTICES.md` and `licenses/`.
 
-## 2. Non-negotiable domain rules
+## 2. Hard rules
 
-Do not simplify or relax these rules without explicit maintainer approval:
+These are the only non-negotiable rules. They apply to everything in the
+repository:
 
-1. **Teams are never mixed.** Each exported/previewed audio stream represents
-   what one team heard.
-2. **All-talk is the only exception**, detected strictly from FACEIT chat
-   notices (`[FACEIT^] Alltalk enabled.` / `Alltalk disabled.`) configured per
-   CS2 `GameVersion` in `internal/rules/rules.json`. When in doubt, never mix
-   teams. "Both teams" in Export is only allowed when every selected period is
-   all-talk.
-3. **Warmup, knife round, and match end** are team-only on FACEIT. Knife round
-   detection checks for knife/C4-only alive players at freeze end
-   (`internal/demo/parse.go`).
-4. **Exports are never normalized.** Loudness/mic-spam is evidence.
-   `Plan.Normalize` ("Even out volume") is strictly for listening previews.
-5. **Report text is always in English** (for FACEIT support), regardless of UI
-   language. Times in the report map to positions inside each exported audio
-   file, with demo time and tick in brackets.
-6. **Marks & cut ranges** are stored in **demo time** (`demo.Span`) so they
-   stay accurate across `Talk only` (`Compact`) and `Full round` (`Full`) modes.
-7. **Export formats:** MP3 (default) and WAV only, delivered as one `.zip`
-   (default, `localStorage` key `exportMode`) or separate files.
-8. **Listen & Cut tab** has zero report features (no reported column, no report
-   marks, no reasons, no report text, no FACEIT ticket button), and still obeys
-   the team-isolation and no-normalization rules.
-9. **No CS2 or FACEIT trademarks/logos** anywhere in assets.
-10. **FACEIT support URL is fixed:**
-    `https://support.faceit.com/hc/en-us/requests/new`.
-11. **Saved demos never go stale.** Bump `demo.CacheVersion`
-    (`internal/demo/cache.go`) whenever the parser's output or the cached
-    layout changes. All-talk is never cached: `rules.Apply` runs again on
-    every restore, and restored selections are validated against the match
-    (`restoreState` in `frontend/state.js`) so a stale save cannot mix teams.
+1. **Privacy invariant.** Everything runs client-side. Nothing is ever
+   uploaded, and no external analytics, tracking, or third-party API calls may
+   be added. The only thing kept between visits is the saved-demo cache,
+   inside the browser: the parsed match (voice included) in OPFS and the
+   user's selections/marks in `localStorage`, dropped after 7 days without
+   opening and deletable from the start screen.
+2. **No CS2 or FACEIT trademarks/logos** anywhere in assets.
 
-## 3. Repository layout
+## 3. Design decisions (maintainer's call)
+
+These are deliberate choices by the maintainer, not hard rules. Keep current
+behaviour unless the maintainer decides otherwise; they may change any of them.
+
+- **Teams are kept separate.** Each exported/previewed audio stream represents
+  what one team heard.
+- **All-talk is the exception**, detected from FACEIT chat notices
+  (`[FACEIT^] Alltalk enabled.` / `Alltalk disabled.`) configured per CS2
+  `GameVersion` in `internal/rules/rules.json`. When in doubt, teams stay
+  separate. "Both teams" in Export is only offered when every selected period
+  is all-talk.
+- **Warmup, knife round, and match end** are treated as team-only, as on
+  FACEIT. Knife round detection checks for knife/C4-only alive players at
+  freeze end (`internal/demo/parse.go`).
+- **Exports are not volume-normalized.** Loudness and mic spam can be
+  evidence in a report, so exported audio keeps its original levels.
+  `Plan.Normalize` ("Even out volume") applies only to listening previews.
+- **Report text is in English** (for FACEIT support), regardless of UI
+  language. Times in the report map to positions inside each exported audio
+  file, with demo time and tick in brackets.
+- **Marks & cut ranges** are stored in **demo time** (`demo.Span`) so they
+  stay accurate across `Talk only` (`Compact`) and `Full round` (`Full`) modes.
+- **Export formats:** MP3 (default) and WAV, delivered as one `.zip`
+  (default, `localStorage` key `exportMode`) or separate files.
+- **Listen & Cut tab** has no report features (no reported column, no report
+  marks, no reasons, no report text, no FACEIT ticket button), and keeps teams
+  separate like Export.
+- **FACEIT support URL:** `https://support.faceit.com/hc/en-us/requests/new`.
+- **Saved demos don't go stale.** Bump `demo.CacheVersion`
+  (`internal/demo/cache.go`) whenever the parser's output or the cached
+  layout changes. All-talk is not cached: `rules.Apply` runs again on every
+  restore, and restored selections are validated against the match
+  (`restoreState` in `frontend/state.js`) so a stale save cannot mix teams.
+
+## 4. Repository layout
 
 ```
 cmd/web/             Go WASM worker RPC layer (//go:build js && wasm)
@@ -84,7 +94,7 @@ licenses/            Full license texts bundled into build/web/licenses.txt
 
 Never name a local variable `t` in `frontend/*.js` (it shadows `t(key, vars)`).
 
-## 4. Build and verification commands
+## 5. Build and verification commands
 
 - **Full test & check suite:**
   - Windows: `powershell -ExecutionPolicy Bypass -File scripts/test.ps1`
@@ -102,7 +112,7 @@ Never name a local variable `t` in `frontend/*.js` (it shadows `t(key, vars)`).
   go test -count=1 ./...
   ```
 
-## 5. Coding, commenting, and repo hygiene
+## 6. Coding, commenting, and repo hygiene
 
 - **Style & comments:**
   - Document *why* and invariants, not obvious *what*.

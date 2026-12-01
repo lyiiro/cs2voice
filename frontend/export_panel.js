@@ -4,9 +4,9 @@ import { M, colors, playerById, periodById, L, R, BOTH, REASONS, reasonText, tal
 import { api, openFaceitTicket } from './api.js';
 import {
   $, $$, el, clock, debounce, store, formatError,
-  periodRow, teamHead, renderTeamSwitch, downloadResult, saveFileToDir, uniqueReportName,
+  periodRow, teamHead, renderTeamSwitch, downloadResult, saveFileToDir, uniqueReportName, setOn, showUndo,
 } from './ui.js';
-import { makePlayer } from './player.js';
+import { makePlayer, renderRangeList } from './player.js';
 
 let rightPlayer = null;
 let lastPreviewKey = '';
@@ -34,7 +34,7 @@ function getExportDelivery() {
 function renderDelivery() {
   const mode = getExportDelivery();
   $$('#exportdelivery button').forEach(b => {
-    b.classList.toggle('on', b.dataset.delivery === mode);
+    setOn(b, b.dataset.delivery === mode);
     b.onclick = () => {
       store.set('exportMode', b.dataset.delivery === 'files' ? 'files' : 'zip');
       renderDelivery();
@@ -76,10 +76,28 @@ export function renderReasons() {
   }
 }
 
+function setMarks(list) {
+  R.marks = list.slice().sort((a, b) => a.start - b.start);
+  rightPlayer.marksChanged();
+  refreshRight();
+  renderMarkLinks();
+}
+
+/** Refresh the Marks list under the export player and its "clear" link. */
 export function renderMarkLinks() {
   const a = $('#clearmarks');
   a.textContent = t('marks.clear', { n: R.marks.length });
   a.classList.toggle('hidden', !R.marks.length);
+  renderRangeList($('#marklist'), R.marks, {
+    player: rightPlayer,
+    emptyText: t('marks.none'),
+    removeKey: 'marks.remove',
+    onRemove: m => setMarks(R.marks.filter(o => o !== m)),
+  });
+}
+
+function renderEdited() {
+  $('#reportedited').classList.toggle('hidden', !R.reportEdited);
 }
 
 export function renderFiles() {
@@ -155,7 +173,9 @@ export function renderRight() {
   // team switch: team A | team B | both teams (all-talk only)
   const seg = $('#right-team');
   renderTeamSwitch(seg, M.teams.filter(Boolean), R.team, setRightTeam);
-  const bb = el('button', both ? 'on' : '', t('right.bothTeams'));
+  const bb = el('button', '', t('right.bothTeams'));
+  bb.type = 'button';
+  setOn(bb, both);
   bb.title = t('right.bothTip');
   bb.disabled = !both && !onlyAllTalk();
   bb.onclick = () => setRightTeam(BOTH);
@@ -171,7 +191,7 @@ export function renderRight() {
       on ? R.periods.add(p.id) : R.periods.delete(p.id);
       renderRight();
       refreshRight();
-    }, dis));
+    }, dis, R.mode === 'full'));
   }
 
   const ul = $('.players', root);
@@ -218,7 +238,7 @@ export function renderRight() {
     }
   }
 
-  $$('.col-head .links a', root).forEach(a => a.onclick = () => {
+  $$('.col-head .links button', root).forEach(a => a.onclick = () => {
     const act = a.dataset.act;
     if (act === 'all') M.periods.forEach(p => { if (!both || p.allTalk) R.periods.add(p.id); });
     if (act === 'none') R.periods.clear();
@@ -229,15 +249,15 @@ export function renderRight() {
   });
 
   $$('.mode button', root).forEach(b => {
-    b.classList.toggle('on', b.dataset.mode === R.mode);
+    setOn(b, b.dataset.mode === R.mode);
     b.onclick = () => { R.mode = b.dataset.mode; renderRight(); refreshRight(); };
   });
   $$('.split button', root).forEach(b => {
-    b.classList.toggle('on', (b.dataset.split === 'round') === R.perRound);
+    setOn(b, (b.dataset.split === 'round') === R.perRound);
     b.onclick = () => { R.perRound = b.dataset.split === 'round'; renderRight(); refreshRight(); };
   });
   $$('.format button', root).forEach(b => {
-    b.classList.toggle('on', b.dataset.format === R.format);
+    setOn(b, b.dataset.format === R.format);
     b.onclick = () => { R.format = b.dataset.format; renderRight(); refreshRight(); };
   });
 
@@ -265,12 +285,7 @@ export function initExportPanel() {
   rightPlayer = makePlayer($('#right .player'), {
     marks: {
       list: () => R.marks,
-      set: list => {
-        R.marks = list.slice().sort((a, b) => a.start - b.start);
-        rightPlayer.marksChanged();
-        refreshRight();
-        renderMarkLinks();
-      },
+      set: setMarks,
     },
   });
   rightPlayer.set(null, '');
@@ -282,10 +297,9 @@ export function initExportPanel() {
     refreshReasonOther();
   };
   $('#clearmarks').onclick = () => {
-    R.marks = [];
-    rightPlayer.marksChanged();
-    refreshRight();
-    renderMarkLinks();
+    const before = R.marks;
+    setMarks([]);
+    showUndo(t('marks.cleared', { n: before.length }), () => setMarks([...before, ...R.marks]));
   };
 
   $('#export').onclick = async () => {
@@ -355,9 +369,22 @@ export function initExportPanel() {
     };
   }
 
-  $('#report').oninput = e => { R.reportEdited = true; R.reportText = e.target.value; };
+  $('#report').oninput = e => { R.reportEdited = true; R.reportText = e.target.value; renderEdited(); };
   $('#faceit').onclick = openFaceitTicket;
-  $('#regen').onclick = () => { R.reportEdited = false; R.reportText = ''; refreshRight(); };
+  $('#regen').onclick = () => {
+    if (!R.reportEdited) { refreshRight(); return; }
+    const edited = R.reportText;
+    R.reportEdited = false;
+    R.reportText = '';
+    renderEdited();
+    refreshRight();
+    showUndo(t('report.regenerated'), () => {
+      R.reportEdited = true;
+      R.reportText = edited;
+      $('#report').value = edited;
+      renderEdited();
+    });
+  };
   $('#copyreport').onclick = async () => {
     const b = $('#copyreport');
     try { await navigator.clipboard.writeText($('#report').value); }
@@ -373,6 +400,7 @@ export function setupExport() {
   // Filled from the state, which may come from a saved session.
   $('#reasonother').value = R.reasonOther;
   $('#report').value = R.reportEdited ? R.reportText : '';
+  renderEdited();
   renderReasons();
   renderRight();
   renderMarkLinks();

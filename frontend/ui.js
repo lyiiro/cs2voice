@@ -46,6 +46,19 @@ export function cssVar(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
+/** Resolve a colour that may be a `var(--x)` reference (player colours are
+ *  theme tokens) into a value the canvas can paint. */
+export function cssColor(c) {
+  const m = /^var\((--[\w-]+)\)$/.exec(c || '');
+  return m ? cssVar(m[1]) || '#888' : c || '#888';
+}
+
+/** Mark a toggle button as selected: the `.on` look plus `aria-pressed`. */
+export function setOn(btn, on) {
+  btn.classList.toggle('on', !!on);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+
 export function formatError(err) {
   if (!err) return '';
   if (typeof err === 'string') return err;
@@ -79,18 +92,56 @@ export function formatError(err) {
   return msg;
 }
 
-export function showError(err) {
+export function showWarning(text) {
   const w = $('#warnings');
   if (!w) return;
-  w.textContent = formatError(err);
-  w.classList.remove('hidden');
+  $('#warntext').textContent = text;
+  w.classList.toggle('hidden', !text);
+}
+
+export function showError(err) {
+  showWarning(formatError(err));
+}
+
+let pendingUndo = null; // { onCommit, timer }
+
+function settleUndo(commit) {
+  const p = pendingUndo;
+  if (!p) return;
+  pendingUndo = null;
+  clearTimeout(p.timer);
+  $('#toast').classList.add('hidden');
+  if (commit && p.onCommit) p.onCommit();
+}
+
+/**
+ * Show `msg` with an Undo button for `ms`. Undo calls `onUndo`; otherwise
+ * `onCommit` runs when the time is up or the next undo toast replaces this one,
+ * so destructive work can wait until the user had a chance to take it back.
+ */
+export function showUndo(msg, onUndo, onCommit, ms = 8000) {
+  settleUndo(true);
+  const box = $('#toast');
+  box.innerHTML = '';
+  const undo = el('button', 'btn', t('common.undo'));
+  undo.type = 'button';
+  undo.onclick = () => {
+    const p = pendingUndo;
+    pendingUndo = null;
+    if (p) clearTimeout(p.timer);
+    box.classList.add('hidden');
+    if (onUndo) onUndo();
+  };
+  box.append(el('span', '', msg), undo);
+  box.classList.remove('hidden');
+  pendingUndo = { onCommit, timer: setTimeout(() => settleUndo(true), ms) };
 }
 
 export function periodName(p) {
   return p.kind === 'round' ? t('period.round', { n: p.number }) : tOpt('period.', p.label);
 }
 
-export function periodRow(p, checked, talk, onToggle, disabled) {
+export function periodRow(p, checked, talk, onToggle, disabled, full) {
   const r = el('div', 'row' + (checked ? ' on' : '') + (disabled ? ' disabled' : ''));
   const cb = el('input');
   cb.type = 'checkbox';
@@ -111,7 +162,10 @@ export function periodRow(p, checked, talk, onToggle, disabled) {
   }
   r.append(sc);
   if (p.allTalk) r.append(el('span', 'badge alltalk', t('period.allTalk')));
-  r.append(el('span', 'talk' + (talk > 0 ? ' has' : ''), talk > 0 ? clock(talk) : '—'));
+  // Full round renders every selected period whole, silent or not, so show its
+  // length; dimming still follows talk so silent rounds stay visible.
+  const shown = full ? p.length : talk;
+  r.append(el('span', 'talk' + (talk > 0 ? ' has' : ''), shown > 0 ? clock(shown) : '—'));
   r.onclick = e => {
     if (disabled) return;
     if (e.target !== cb) cb.checked = !cb.checked;
@@ -143,7 +197,9 @@ export function teamHead(label, ids, set, onChange, extra) {
 export function renderTeamSwitch(container, teams, activeTeam, onSelect) {
   container.innerHTML = '';
   for (const tm of teams) {
-    const b = el('button', tm === activeTeam ? 'on' : '', tm || t('common.spectators'));
+    const b = el('button', '', tm || t('common.spectators'));
+    b.type = 'button';
+    setOn(b, tm === activeTeam);
     b.onclick = () => onSelect(tm);
     container.append(b);
   }

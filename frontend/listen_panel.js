@@ -2,7 +2,7 @@
 import { t } from './i18n.js';
 import { M, colors, L, teamPlayers, talkIn, groupPlayers } from './state.js';
 import { api } from './api.js';
-import { $, $$, el, clock, debounce, formatError, periodRow, teamHead, renderTeamSwitch } from './ui.js';
+import { $, $$, el, clock, debounce, formatError, periodRow, teamHead, renderTeamSwitch, setOn } from './ui.js';
 import { makePlayer } from './player.js';
 
 let leftPlayer = null;
@@ -46,7 +46,7 @@ export function renderLeft() {
     pl.append(periodRow(p, L.periods.has(p.id), talk, on => {
       on ? L.periods.add(p.id) : L.periods.delete(p.id);
       refreshLeft();
-    }));
+    }, '', L.mode === 'full'));
   }
 
   const ul = $('.players', root);
@@ -79,7 +79,7 @@ export function renderLeft() {
     }
   }
 
-  $$('.col-head .links a', root).forEach(a => a.onclick = () => {
+  $$('.col-head .links button', root).forEach(a => a.onclick = () => {
     const isPeriods = a.closest('.col').querySelector('.periods');
     const act = a.dataset.act;
     if (isPeriods) {
@@ -100,7 +100,7 @@ export function renderLeft() {
   });
 
   $$('.mode button', root).forEach(b => {
-    b.classList.toggle('on', b.dataset.mode === L.mode);
+    setOn(b, b.dataset.mode === L.mode);
     b.onclick = () => { L.mode = b.dataset.mode; renderLeft(); refreshLeft(); };
   });
   const norm = $('.normalize', root);

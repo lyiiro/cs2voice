@@ -4,18 +4,15 @@ import { M, colors, C, activeTab, teamPlayers, talkIn, groupPlayers } from './st
 import { api } from './api.js';
 import {
   $, $$, el, clock, debounce, store, formatError,
-  periodRow, teamHead, renderTeamSwitch, downloadResult,
+  periodRow, teamHead, renderTeamSwitch, downloadResult, setOn,
 } from './ui.js';
-import { makePlayer } from './player.js';
+import { makePlayer, renderRangeList } from './player.js';
 
 let cutPlayer = null;
 let needsRefresh = false;
 
 function renderRanges() {
   const root = $('#cutpanel');
-  const listBox = $('#cut-rangelist', root);
-  listBox.innerHTML = '';
-
   const clr = $('#cut-clear', root);
   clr.textContent = t('cut.clearRanges', { n: C.ranges.length });
   clr.classList.toggle('hidden', !C.ranges.length);
@@ -23,38 +20,16 @@ function renderRanges() {
   const whole = $('#cut-whole', root);
   whole.classList.toggle('hidden', !(cutPlayer && cutPlayer.previewDuration() > 0));
 
-  if (!C.ranges.length) {
-    listBox.append(el('div', 'none', t('cut.noRanges')));
-  } else {
-    C.ranges.forEach((rg, idx) => {
-      const row = el('div', 'cutrange-row');
-      const pieces = cutPlayer ? cutPlayer.demoToFile(rg.start, rg.end) : [];
-      const dur = Math.max(0, rg.end - rg.start);
-      const spanTxt = `${clock(rg.start)} – ${clock(rg.end)}`;
-      const durTxt = pieces.length
-        ? `(${clock(dur)})`
-        : `(${clock(dur)} · ${t('cut.outsidePreview')})`;
-      const del = el('button', 'cutrange-del', '×');
-      del.type = 'button';
-      del.title = t('cut.remove');
-      del.onclick = ev => {
-        ev.stopPropagation();
-        C.ranges = C.ranges.filter(o => o !== rg);
-        cutPlayer.marksChanged();
-        renderRanges();
-      };
-      row.append(
-        el('span', 'cutrange-idx', `#${idx + 1}`),
-        el('span', 'cutrange-span', spanTxt),
-        el('span', 'cutrange-dur', durTxt),
-        del,
-      );
-      if (pieces.length) {
-        row.onclick = () => cutPlayer.seekTo(pieces[0].s);
-      }
-      listBox.append(row);
-    });
-  }
+  renderRangeList($('#cut-rangelist', root), C.ranges, {
+    player: cutPlayer,
+    emptyText: t('cut.noRanges'),
+    removeKey: 'cut.remove',
+    onRemove: rg => {
+      C.ranges = C.ranges.filter(o => o !== rg);
+      cutPlayer.marksChanged();
+      renderRanges();
+    },
+  });
 
   const expBtn = $('#cut-export', root);
   expBtn.disabled = !M || !C.ranges.length || !C.periods.size || !C.players.size;
@@ -113,7 +88,7 @@ export function renderCut() {
       on ? C.periods.add(p.id) : C.periods.delete(p.id);
       refresh();
       renderRanges();
-    }));
+    }, '', C.mode === 'full'));
   }
 
   // Players list (isolate 1..N players, or whole team)
@@ -149,7 +124,7 @@ export function renderCut() {
     }
   }
 
-  $$('.col-head .links a', root).forEach(a => a.onclick = () => {
+  $$('.col-head .links button', root).forEach(a => a.onclick = () => {
     const isPeriods = a.closest('.col').querySelector('.periods');
     const act = a.dataset.act;
     if (isPeriods) {
@@ -170,7 +145,7 @@ export function renderCut() {
   });
 
   $$('.mode button', root).forEach(b => {
-    b.classList.toggle('on', b.dataset.mode === C.mode);
+    setOn(b, b.dataset.mode === C.mode);
     b.onclick = () => { C.mode = b.dataset.mode; renderCut(); refresh(); };
   });
   const norm = $('.normalize', root);
@@ -178,12 +153,12 @@ export function renderCut() {
   norm.onchange = () => { C.normalize = norm.checked; refresh(); };
 
   $$('.format button', root).forEach(b => {
-    b.classList.toggle('on', b.dataset.format === C.format);
+    setOn(b, b.dataset.format === C.format);
     b.onclick = () => { C.format = b.dataset.format; renderCut(); };
   });
   C.bundle = store.get('exportMode') === 'files' ? 'files' : 'zip';
   $$('.bundle button', root).forEach(b => {
-    b.classList.toggle('on', b.dataset.bundle === C.bundle);
+    setOn(b, b.dataset.bundle === C.bundle);
     b.onclick = () => {
       C.bundle = b.dataset.bundle === 'files' ? 'files' : 'zip';
       store.set('exportMode', C.bundle);
